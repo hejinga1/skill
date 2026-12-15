@@ -1,0 +1,43 @@
+# All relative paths are resolved from this project, not the terminal's cwd.
+# Set hmbatch_path here or set HYPERMESH_BATCH_EXE on the target machine.
+hmbatch_path: ""
+backend: hypermesh
+model_units: auto
+target_components: all
+component_policy: name_prefix
+# true: same-name components merge only inside identical Assembly scopes.
+# false: merge by name only, ignoring Assembly membership differences.
+merge_requires_assembly: true
+staging_dir: ""
+timeout_seconds: 180
+lock_timeout_seconds: 180
+# Extra attempts when hmbatch exits before running the TCL (transient startup).
+native_retries: 2
+max_iterations: 3
+part_intent: auto
+sheet_component_patterns: []
+solid_component_patterns: []
+geometry_precision: 0.000001
+component_name_rules:
+  - rule: body_suffix
+    pattern: '^(?P<base>.+?)(?P<path>(?:_+[0-9]+)*)_body(?P<body>[0-9]+)(?:\.(?P<copy>[0-9]+))?$'
+  - rule: copy_suffix
+    pattern: '^(?P<base>.+)\.(?P<copy>[0-9]+)$'
+  - rule: trailing_number
+    pattern: '^(?P<prefix>.*[^0-9])(?P<suffix>[0-9]+)$'
+geometry_check:
+  detect_free_edges: true
+  classify_free_edges: true
+repair_policy:
+  delete_duplicate_surfaces: true
+  delete_isolated_surfaces: true
+  patch_gap_line_groups: true
+  patch_method: surfacecreateruled_selfstitch
+  stitch_tolerance: 0.01
+  create_solids: auto
+file_retention:
+  keep_final_hm_only: true
+  cleanup_on_success: true
+  cleanup_on_failure: true
+  cleanup_on_cancel: true
+  error_output: return_only

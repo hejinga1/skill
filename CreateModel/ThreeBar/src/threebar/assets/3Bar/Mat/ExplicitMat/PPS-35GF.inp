@@ -1,0 +1,7 @@
+*MATERIAL, NAME=PPS-35GF
+*DENSITY
+0.00157,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+10000.0   ,0.3       ,0.0       
+*PLASTIC
+240.0     ,0.0       ,0.0       

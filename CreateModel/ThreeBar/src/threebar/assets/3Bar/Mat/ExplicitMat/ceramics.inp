@@ -1,0 +1,5 @@
+*MATERIAL, NAME=ceramics
+*DENSITY
+0.0027,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+300000.0  ,0.22      ,0.0       

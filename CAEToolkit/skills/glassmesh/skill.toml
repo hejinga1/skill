@@ -1,0 +1,11 @@
+id = "glassmesh"
+version = "0.1.0"
+type = "project"
+description = "Run the source-synchronized single-solid glass Hex8 pipeline, including secondary split and Mapping, while enforcing portable API exposure boundaries."
+
+[capabilities]
+provides = ["mesh.glass"]
+requires = []
+
+[compatibility]
+agents = ["multica", "generic"]

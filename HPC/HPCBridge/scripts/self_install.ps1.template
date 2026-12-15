@@ -1,0 +1,118 @@
+[CmdletBinding()]
+param(
+    [string]$PythonPath = "",
+    [string]$InstallRoot = "",
+    [string]$ConfigPath = ""
+)
+
+$ErrorActionPreference = "Stop"
+$ExpectedVersion = "__VERSION__"
+$WheelBase64 = @'
+__WHEEL_BASE64__
+'@
+$SkillBase64 = @'
+__SKILL_BASE64__
+'@
+$ConfigBase64 = @'
+__CONFIG_BASE64__
+'@
+
+if ([string]::IsNullOrWhiteSpace($PythonPath)) {
+    $PyLauncher = Get-Command py -ErrorAction SilentlyContinue
+    if ($PyLauncher) {
+        $PythonPath = (& $PyLauncher.Source -3 -c "import sys; print(sys.executable)").Trim()
+    }
+    elseif (Get-Command python -ErrorAction SilentlyContinue) {
+        $PythonPath = (Get-Command python).Source
+    }
+}
+if (-not (Test-Path -LiteralPath $PythonPath)) {
+    throw "Python not found. Pass -PythonPath with the Python executable that TeamX MCP should use."
+}
+if ([string]::IsNullOrWhiteSpace($InstallRoot)) {
+    $InstallRoot = Join-Path $env:LOCALAPPDATA "HPCBridge"
+}
+$InstallRoot = [IO.Path]::GetFullPath($InstallRoot)
+New-Item -ItemType Directory -Force -Path $InstallRoot | Out-Null
+if ([string]::IsNullOrWhiteSpace($ConfigPath)) {
+    $ConfigPath = Join-Path $InstallRoot "hpcbridge.toml"
+}
+$ConfigPath = [IO.Path]::GetFullPath($ConfigPath)
+$InstallLog = Join-Path $InstallRoot "self_install.log"
+$WorkDir = (& $PythonPath -I -c "import tempfile,sys; print(tempfile.mkdtemp(prefix='hpcbridge-', dir=sys.argv[1]))" $env:LOCALAPPDATA).Trim()
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $WorkDir)) {
+    throw "Could not create a private Python temporary directory under $env:LOCALAPPDATA"
+}
+$env:TEMP = $WorkDir
+$env:TMP = $WorkDir
+$env:TMPDIR = $WorkDir
+$env:PIP_CACHE_DIR = Join-Path $WorkDir "pip-cache"
+
+try {
+    $WheelPath = Join-Path $WorkDir "hpcbridge-$ExpectedVersion-py3-none-any.whl"
+    $SkillPath = Join-Path $WorkDir "hpcbridge-skill.zip"
+    [IO.File]::WriteAllBytes($WheelPath, [Convert]::FromBase64String($WheelBase64))
+    [IO.File]::WriteAllBytes($SkillPath, [Convert]::FromBase64String($SkillBase64))
+
+    if (-not (Test-Path -LiteralPath $ConfigPath)) {
+        $ConfigText = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($ConfigBase64))
+        $StatePath = (Join-Path $InstallRoot "state").Replace("\", "\\")
+        $StateLine = 'state_directory = "' + $StatePath + '"'
+        if ($ConfigText -match '(?m)^\s*state_directory\s*=') {
+            $ConfigText = [regex]::Replace($ConfigText, '(?m)^\s*state_directory\s*=.*$', $StateLine)
+        }
+        else {
+            $ConfigText = [regex]::Replace($ConfigText, '(\[storage\]\r?\n)', ('$1' + $StateLine + [Environment]::NewLine))
+        }
+        [IO.File]::WriteAllText($ConfigPath, $ConfigText, [Text.UTF8Encoding]::new($false))
+    }
+
+    & $PythonPath -m pip --version *> $null
+    if ($LASTEXITCODE -ne 0) {
+        & $PythonPath -m ensurepip --upgrade *>> $InstallLog
+        if ($LASTEXITCODE -ne 0) { throw "pip is unavailable and ensurepip failed" }
+    }
+    $TempCheck = & $PythonPath -I -c "import tempfile; print(tempfile.gettempdir()); print(tempfile.mkdtemp(prefix='hpcbridge-install-'))" 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Python cannot create temporary files in ${WorkDir}: $TempCheck" }
+    & $PythonPath -m pip install --disable-pip-version-check --no-index --no-deps --force-reinstall $WheelPath *>> $InstallLog
+    if ($LASTEXITCODE -ne 0) { throw "Local wheel install failed; see $InstallLog" }
+
+    & $PythonPath -I -c "import mcp, psutil" 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        & $PythonPath -m pip install --disable-pip-version-check "mcp>=1.28,<2" "psutil>=5.9,<8" *>> $InstallLog
+        if ($LASTEXITCODE -ne 0) { throw "MCP dependency install failed; see $InstallLog" }
+    }
+
+    $Version = (& $PythonPath -I -c "import hpcbridge; print(hpcbridge.__version__)").Trim()
+    if ($LASTEXITCODE -ne 0 -or $Version -ne $ExpectedVersion) {
+        throw "HPCBridge verification failed. Expected $ExpectedVersion, got '$Version'."
+    }
+
+    $McpConfig = [ordered]@{
+        mcpServers = [ordered]@{
+            hpcbridge = [ordered]@{
+                command = $PythonPath
+                args = @("-m", "hpcbridge.mcp_server", "--config", $ConfigPath, "--transport", "stdio")
+                env = [ordered]@{}
+            }
+        }
+    }
+    $McpPath = Join-Path $InstallRoot "teamx-mcp.json"
+    [IO.File]::WriteAllText($McpPath, ($McpConfig | ConvertTo-Json -Depth 10) + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
+    $InstalledSkill = Join-Path $InstallRoot "hpcbridge-skill.zip"
+    Copy-Item -LiteralPath $SkillPath -Destination $InstalledSkill -Force
+
+    [ordered]@{
+        success = $true
+        version = $Version
+        python = $PythonPath
+        install_root = $InstallRoot
+        config = $ConfigPath
+        state = (Join-Path $InstallRoot "state")
+        mcp_config = $McpPath
+        skill = $InstalledSkill
+    } | ConvertTo-Json -Compress
+}
+finally {
+    Remove-Item -LiteralPath $WorkDir -Recurse -Force -ErrorAction SilentlyContinue
+}

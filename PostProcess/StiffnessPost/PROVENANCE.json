@@ -1,0 +1,39 @@
+{
+  "source": "abaquspost/features/stiffness",
+  "source_sha256": {
+    "abaqus_post.py": "ee680e2c8d740e88db9b747941851148406d345a8f2cc118b5371f4aa9ebb27c",
+    "avi_to_gif.py": "d0d198462a1d3d8db5055d7945311ed2b316abb8aa758776f147f20f1b72320d",
+    "ppt_report.py": "af4751753463755cbf2c5ab39c5fe13e187df628a26c118f4869a7fd6e8ffbe0",
+    "ppt_report_builder.mjs": "184e9126d466fd8ade51bbbe2fbab64e22a0fc3c3cd80c2d41d7b1207a8ce54e",
+    "ppt_report_media.ps1": "615f1345a6f5f73098032fc4be45930f5d6a876a4c31b5973bb12bd7ca170c41",
+    "ppt_report_offline.ps1": "b5c9f6c62c95cef14b7efc74ed11d9e19a11ecf1c3a5b0ee0d13378f03c04b93",
+    "__init__.py": "ae0a425258c8e91ccbe5f47b7f8742e312bfdfadf73daf367ee0269aef44ad03",
+    "三杆弯模板.pptx": "ff4532382c2902425db2927713e6d348a24ecf0bc7a91b13bb6c0881cc3199d4"
+  },
+  "numerical_functions": [
+    "_clean_history_series",
+    "_first_force_threshold_point",
+    "_force_direction",
+    "_initial_linear_peak",
+    "_interpolate_value",
+    "_linear_regression",
+    "_median",
+    "_moving_average",
+    "_paired_history_data",
+    "calculate_reaction_stiffness"
+  ],
+  "original_application_modified": false,
+  "native_validated": false,
+  "numerical_function_sha256": {
+    "_clean_history_series": "3da68abf35401461472731b2b839dd8bf1d2ac0ddc5d24c92d649f0dee40c888",
+    "_interpolate_value": "6b07aed068c48d80007adbe2fd52056e8211fd842d3c09fed2addaac152ba031",
+    "_paired_history_data": "4addf088140496145a57fdeb0828746c5e52eb284a100ef11a79aad10353ad4f",
+    "_linear_regression": "133080fbdfc5c54f2199ebe768e5c06d5b43fd128363f0bd4d708961c35d3a68",
+    "_median": "f40b79bbc46cd24b75fa09dd58592e35cadd9f31458b1255a3ff7d739f84e5f4",
+    "_moving_average": "0a4a511bc042963c24743cc627e2abe61bc473cdb0d200a3eec817370f756600",
+    "_initial_linear_peak": "daa5c35d07fd090e321437189938ae2680c6c4b45c3ed044f0beb68e6770ffd2",
+    "_first_force_threshold_point": "57952bbfc48d7d6e81f5932add398d673f7480b76f9a8726e5fa3e9328b8be1d",
+    "_force_direction": "a70135e37c9eafef875af3cc246427bf85d675dac8991cea91fefeb62e58a0f4",
+    "calculate_reaction_stiffness": "b4cf01066e0cf4d38ad2fc00ee402d2f0a347cbe410296197707bd2655f07362"
+  }
+}

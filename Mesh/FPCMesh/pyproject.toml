@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fpcmesh-bridge"
+version = "0.1.0"
+readme = "README.md"
+description = "Harness-independent HyperMesh FPC thin-wall meshing bridge"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.28,<2"]
+test = ["pytest>=8,<10"]
+
+[project.scripts]
+fpcmesh = "fpcmesh.cli:main"
+fpcmesh-mcp = "fpcmesh.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+fpcmesh = ["native/*.tcl", "native/*.json"]
+
+[tool.setuptools.data-files]
+"share/fpcmesh-bridge" = ["README.md", "SKILL.md", "config.toml", "CHANGELOG.md", "PUBLISHING.md"]
+"share/fpcmesh-bridge/docs" = ["docs/INTEGRATION.md", "docs/VERIFICATION.md", "docs/GITLAB.md"]

@@ -1,0 +1,11 @@
+# These are examples, not proof that the executables or licenses exist.
+hmbatch_path = "D:/soft/hypermesh/Altair/2020/hwdesktop/hm/bin/win64/hmbatch.exe"
+simlab_path = "D:/path/to/SimLab.bat"
+template_path = "D:/path/to/abaqus/explicit"
+# Scripts/material resources are bundled; do not use a private source directory.
+# diagnostics_dir is forced under state_dir/diagnostics by the cloud launcher.
+[timeouts]
+inspect = 1800
+import_step = 3600
+build_case = 14400
+export_inp = 7200

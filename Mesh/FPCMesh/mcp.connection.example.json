@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "fpcmesh": {
+      "command": "<installed-package-python>",
+      "args": ["-m", "fpcmesh.mcp_server", "--home", "<FPCMesh-data-directory>", "--config", "<config.toml>", "--transport", "stdio"],
+      "env": {}
+    }
+  }
+}

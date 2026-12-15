@@ -1,0 +1,155 @@
+"""Owned local processes, durable diagnostics, and tagged native checkpoints."""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from pathlib import Path
+import shutil
+import subprocess
+import time
+
+from .util import atomic_json, hidden_process, process_identity, short_path, terminate_owned
+
+NATIVE = Path(__file__).with_name("native")
+REPORTS = Path(__file__).with_name("reports")
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for data in iter(lambda: stream.read(1024 * 1024), b""):
+            h.update(data)
+    return h.hexdigest()
+
+
+def code_digest():
+    root = Path(__file__).parent
+    h = hashlib.sha256()
+    for path in sorted(root.rglob("*")):
+        if path.is_file() and path.suffix in {".py", ".ps1", ".mjs", ".pptx"}:
+            h.update(path.relative_to(root).as_posix().encode()); h.update(path.read_bytes())
+    return h.hexdigest()
+
+
+class ExecutionError(RuntimeError):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+class ProcessRunner:
+    def __init__(self, directory, cancelled=lambda: False):
+        self.directory = Path(directory)
+        self.directory.mkdir(parents=True, exist_ok=True)
+        self.cancelled = cancelled
+        self.sequence = 0
+
+    def run(self, command, timeout, cwd=None, environment=None):
+        if self.cancelled():
+            raise ExecutionError('CANCELLED', 'Cancelled before process launch')
+        self.sequence += 1
+        folder = self.directory / ("process_%03d" % self.sequence)
+        folder.mkdir()
+        with (folder / "stdout.log").open("wb") as log:
+            proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                    cwd=cwd or self.directory, env=environment, **hidden_process())
+            identity = process_identity(proc.pid)
+            if not identity:
+                proc.kill(); proc.wait(timeout=20)
+                raise ExecutionError("PROCESS_IDENTITY_UNAVAILABLE", "Process identity was not recorded; no output acceptance")
+            started = time.monotonic()
+            try:
+                atomic_json(folder / "process.json", {"pid": proc.pid, "identity": identity})
+                while proc.poll() is None:
+                    code = "CANCELLED" if self.cancelled() else "TIMEOUT" if time.monotonic() - started > timeout else None
+                    if code:
+                        terminate_owned(proc.pid, identity)
+                        proc.wait(timeout=20)
+                        raise ExecutionError(code, "Owned process stopped; see its private diagnostic log")
+                    time.sleep(0.05)
+            except BaseException as exc:
+                try:
+                    if proc.poll() is None:
+                        terminate_owned(proc.pid, identity); proc.wait(timeout=20)
+                except Exception as cleanup:
+                    raise ExecutionError("PROCESS_CLEANUP_FAILED", str(cleanup)) from exc
+                raise
+        if self.cancelled():
+            raise ExecutionError("CANCELLED", "Cancelled before accepting output")
+        return subprocess.CompletedProcess(command, proc.returncode, "", "")
+
+
+def validate_numerical(value, parameters):
+    summary = value.get('summary')
+    history = value.get('history_data')
+    required = ('stiffness', 'signed_stiffness', 'r_squared', 'fit_time_start', 'fit_time_end')
+    if (not isinstance(summary, dict) or not isinstance(history, (list, tuple)) or not history
+        or any(type(summary.get(key)) not in (int, float) or not math.isfinite(summary[key]) for key in required)):
+        raise ExecutionError('NUMERICAL_VALIDATION_FAILED', 'Native numerical values are incomplete or non-finite')
+    if any(not isinstance(row, (list, tuple)) or len(row)!=5 or any(type(number) not in (int, float) or not math.isfinite(number) for number in row[:4]) for row in history):
+        raise ExecutionError('NUMERICAL_VALIDATION_FAILED', 'Native history values are incomplete or non-finite')
+    if summary.get('fit_start_force_n') != parameters['fit_start_force_n'] or summary.get('fit_end_force_n') != parameters['fit_end_force_n']:
+        raise ExecutionError('NUMERICAL_VALIDATION_FAILED', 'Native fit parameters differ from the confirmed plan')
+
+
+class NativeExecutor:
+    def __init__(self, config, directory, cancelled=lambda: False):
+        self.config = config
+        self.directory = Path(directory)
+        self.cancelled = cancelled
+
+    def execute(self, action, input_path, source_sha, parameters, selection, folder, job_id):
+        self.config.native_ready()
+        folder = Path(folder)
+        folder.mkdir(parents=True, exist_ok=True)
+        resources = folder / "resources"
+        shutil.copytree(NATIVE, resources, ignore=shutil.ignore_patterns("__pycache__"))
+        algorithm_sha = digest(resources / "legacy_post.py")
+        result_path, numeric_path = folder / "result.json", folder / "numeric.json"
+        request = {"action": action, "job_id": job_id, "input_path": str(short_path(input_path)),
+                   "input_sha256": source_sha, "algorithm_sha256": algorithm_sha,
+                   "parameters": parameters, "selection": selection, "output_dir": str(short_path(folder)),
+                   "result_path": str(short_path(result_path)), "numeric_path": str(short_path(numeric_path))}
+        request_path = folder / "request.json"
+        atomic_json(request_path, request)
+        runner = ProcessRunner(folder / "diagnostics", self.cancelled)
+        failure = None
+        try:
+            result = runner.run([self.config.abaqus_executable, "cae", "noGUI=" + str(short_path(resources / "bridge.py")),
+                                 "--", str(short_path(request_path))], self.config.timeout_seconds, cwd=short_path(folder))
+        except ExecutionError as exc:
+            if action != 'analysis' or exc.code not in {'CANCELLED', 'TIMEOUT', 'PROCESS_CLEANUP_FAILED'}:
+                raise
+            failure = exc
+        receipts = []
+        invalid = None
+        for path in ((numeric_path, result_path) if failure else (result_path, numeric_path)):
+            try:
+                value = json.loads(path.read_text(encoding="utf-8-sig"))
+                if isinstance(value, dict) and value.get("job_id") == job_id and value.get("input_sha256") == source_sha and value.get("algorithm_sha256") == algorithm_sha and value.get("success") is True:
+                    if action == 'analysis':
+                        validate_numerical(value, parameters)
+                    receipts.append(value)
+            except ExecutionError as exc:
+                invalid = exc
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        if not receipts:
+            if failure:
+                raise failure
+            if invalid:
+                raise invalid
+            raise ExecutionError("NATIVE_RECEIPT_FAILED", "No valid tagged native result; diagnostics retained")
+        value = receipts[0]
+        if failure:
+            value['summary'].update(animation_status='failed', animation_error=str(failure),
+                                    animation_file='', reverse_animation_file='')
+            # Carry only validated data; the worker checkpoints it before propagating the error.
+            failure.numerical_result = value
+            raise failure
+        if action == "inspect" and result.returncode:
+            raise ExecutionError("INSPECTION_FAILED", "Abaqus inspection exited abnormally")
+        if action == "analysis" and (result.returncode or not result_path.is_file()):
+            value["summary"].update(animation_status="failed", animation_error="Native process/checkpoint incomplete; numerical checkpoint retained")
+        return value

@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+private/
+config.local.toml
+dist/
+build/
+*.egg-info/
+*.hm
+*.inp
+*.odb

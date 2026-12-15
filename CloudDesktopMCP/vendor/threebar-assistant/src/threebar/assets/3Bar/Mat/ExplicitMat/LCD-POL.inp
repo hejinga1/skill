@@ -1,0 +1,5 @@
+*MATERIAL, NAME=LCD-POL
+*DENSITY
+0.0014,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+3450.0    ,0.3       ,0.0       

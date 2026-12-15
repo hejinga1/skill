@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pingbigaimesh-bridge"
+version = "0.1.0"
+description = "Agent-independent HyperMesh shield mixed Hex8/Wedge6 and solder meshing"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.28,<2"]
+test = ["pytest>=8,<10"]
+
+[project.scripts]
+pingbigaimesh = "pingbigaimesh.cli:main"
+pingbigaimesh-mcp = "pingbigaimesh.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+pingbigaimesh = ["native/*.tcl", "native/*.json"]
+
+[tool.setuptools.data-files]
+"share/pingbigaimesh-bridge" = ["README.md", "SKILL.md", "config.toml", "CHANGELOG.md", "mcp.connection.example.json"]
+"share/pingbigaimesh-bridge/docs" = ["docs/INTEGRATION.md", "docs/VERIFICATION.md"]
+"share/pingbigaimesh-bridge/plugins" = ["integrations/plugins/manifest.json"]
+"share/pingbigaimesh-bridge/plugins/hermes" = ["integrations/hermes/adapter/__init__.py", "integrations/hermes/adapter/plugin.yaml"]
+"share/pingbigaimesh-bridge/scripts" = ["scripts/export-mcp.py", "scripts/install-plugin.py", "scripts/verify-native.py"]

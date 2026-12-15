@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "geom-clean"
+version = "1.0.2"
+description = "Standalone HyperMesh geometry cleanup with three MCP services"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["mcp>=1.28,<2", "PyYAML>=6,<7", "pydantic>=2,<3"]
+
+[project.scripts]
+geom-clean = "geom_clean.runner:main"
+geom-clean-cad-io = "geom_clean.mcp.cad_io_server:main"
+geom-clean-check = "geom_clean.mcp.geom_check_server:main"
+geom-clean-repair = "geom_clean.mcp.geom_repair_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+geom_clean = ["tcl/*.tcl", "resources/*.json", "resources/*.yaml"]
+
+[tool.setuptools.data-files]
+"share/geom-clean" = ["README.md", "CHANGELOG.md", "LICENSE", "integrations/hermes/skill/SKILL.md", "config/config.example.yaml"]
+"share/geom-clean/docs" = ["docs/INTEGRATION.md", "docs/GITLAB.md"]

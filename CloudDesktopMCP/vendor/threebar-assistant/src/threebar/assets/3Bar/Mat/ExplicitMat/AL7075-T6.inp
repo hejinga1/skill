@@ -1,0 +1,7 @@
+*MATERIAL, NAME=AL7075-T6
+*DENSITY
+0.0027,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+71500.0   ,0.34      ,0.0       
+*PLASTIC
+480.0     ,0.0       ,0.0       

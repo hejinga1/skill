@@ -1,0 +1,5 @@
+*MATERIAL, NAME=FR4
+*DENSITY
+0.0018,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+16000.0   ,0.3       ,0.0       

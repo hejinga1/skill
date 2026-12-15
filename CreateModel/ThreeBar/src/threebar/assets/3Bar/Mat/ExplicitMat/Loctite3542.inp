@@ -1,0 +1,5 @@
+*MATERIAL, NAME=Loctite3542
+*DENSITY
+0.0012,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+240.0     ,0.2       ,0.0       

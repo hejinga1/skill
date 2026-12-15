@@ -1,0 +1,26 @@
+{
+  "algorithm": "Glassmesh source-synchronized headless core",
+  "algorithm_sha256": "e26be2d3f976d347fef0c247a10a06049dc673e25eec20d9303a702eb6088c89",
+  "upstream_filename": "Glassmesh.tcl",
+  "upstream_sha256": "01a67f198008f0a8b893548fd816dd91c8809b7515901db14f36dda92a6b2c26",
+  "extraction": "Headless source-synchronized core from Glassmesh.tcl: nine-grid split, seam suppression, secondary 9-to-17 split, corner/notch hardpoints, surface meshing, corner Mapping, shell projection, Hex8 extrusion, 14 sets and final audit. Manual recovery helpers remain internal; GUI/Tk selection, save dialog, panel and auto-launch are removed. Portable adaptation resolves the installed HyperMesh Abaqus template at runtime and accepts either a template file or directory.",
+  "portable_scope": "Single uncut unmeshed solid; automatic end-to-end pipeline only",
+  "upstream_features_included": [
+    "secondary 9-to-17 split",
+    "corner Mapping replacement and final audit",
+    "manual surface recovery helpers (not publicly exposed)"
+  ],
+  "upstream_features_not_exposed": [
+    "manual staged execution",
+    "manual surface meshing and cold-reload recovery",
+    "bandPolicy forceSkip/forceStrict override",
+    "face classification and pairing diagnostic reports"
+  ],
+  "parameter_default_note": "Upstream cornerArcFactor defaults to 1.1; the portable plan contract keeps its existing 1.2 default and passes it to the core.",
+  "skill_capability_mapping": "SKILL.md",
+  "native_target": "Windows HyperMesh 2020",
+  "generated_element_type": "Hex8",
+  "native_end_to_end_verified": false,
+  "verification_note": "The previous 0.2.1 core had one TX1120-LCM native run; this source-synchronized core has offline validation only and requires native re-acceptance.",
+  "license_status": "Upstream distribution authorization must be confirmed before publication"
+}

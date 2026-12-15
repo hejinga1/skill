@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tet-mesh-opt"
+version = "1.0.2"
+description = "Harness-independent HyperMesh/SimLab tetra meshing and optimization"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.28,<2"]
+
+[project.scripts]
+tet-mesh-opt = "tet_mesh_opt.cli:main"
+tet-mesh-opt-mcp = "tet_mesh_opt.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+tet_mesh_opt = ["native/*.tcl", "native/*.json", "native/*.vbs"]
+
+[tool.setuptools.data-files]
+"share/tet-mesh-opt" = ["README.md", "config.toml", "CHANGELOG.md", "requirements.lock.txt", "integrations/hermes/SKILL.md", "VERIFICATION.md"]
+"share/tet-mesh-opt/docs" = ["docs/INTEGRATION.md", "docs/REVIEW-2026-11-16.md", "docs/GITLAB.md"]

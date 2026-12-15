@@ -1,0 +1,5 @@
+*MATERIAL, NAME=ABS
+*DENSITY
+0.00104,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+2300.0    ,0.3       ,0.0       

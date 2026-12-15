@@ -1,0 +1,15 @@
+name: glassmesh-native
+version: 0.2.0
+description: "Optional adapter for the independent GlassMesh API; choose MCP OR plugin."
+kind: backend
+provides_tools:
+  - glassmesh_runtime_info
+  - glassmesh_inspect
+  - glassmesh_plan
+  - glassmesh_run
+  - glassmesh_job_status
+  - glassmesh_job_result
+  - glassmesh_job_log
+  - glassmesh_cancel_job
+  - glassmesh_retry_job
+  - glassmesh_list_jobs

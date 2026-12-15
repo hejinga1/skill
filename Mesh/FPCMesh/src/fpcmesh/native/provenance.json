@@ -1,0 +1,11 @@
+{
+  "algorithm": "FPCmesh extracted headless core",
+  "algorithm_sha256": "a910a55b9a0af1ec48b42a34a54f93a053f4dac4ccc38ee8a09b60126c9312da",
+  "upstream_filename": "fpcmesh.tcl",
+  "upstream_sha256": "5ccfc1dc33f1d4769d8988ad79a7053d8afaecd6c41e50c0a7873d75f3558146",
+  "extraction": "GUI panel, Savehm, component picker, selection-panel entry and one-click save flow removed; namespaced algorithm procedures kept byte-for-byte",
+  "native_target": "Windows HyperMesh 2020",
+  "generated_element_types": "surface Quad4/Tria3, solid Hex8 by thickness offset",
+  "native_end_to_end_verified": false,
+  "license_status": "Upstream distribution authorization must be confirmed before publication"
+}

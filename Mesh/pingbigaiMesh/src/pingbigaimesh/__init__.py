@@ -1,0 +1,5 @@
+"""Portable shield-cover mixed meshing; no Agent runtime dependency."""
+__version__ = "0.1.0"
+SCHEMA_VERSION = "1.0"
+TOOL_PREFIX = "pingbigaimesh"
+ENV_PREFIX = "PINGBIGAIMESH"

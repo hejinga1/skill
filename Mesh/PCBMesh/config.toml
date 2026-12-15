@@ -1,0 +1,10 @@
+[software]
+# Explicit hmbatch.exe on the execution machine. No developer-machine fallback.
+hypermesh_path = ""
+
+[storage]
+runtime_directory = ".runtime"
+
+[execution]
+timeout_seconds = 14400
+lock_timeout_seconds = 14400

@@ -1,0 +1,5 @@
+*MATERIAL, NAME=lcdfilm
+*DENSITY
+0.00132,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+2700.0    ,0.3       ,0.0       

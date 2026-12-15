@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pcbmesh-bridge"
+version = "0.2.0"
+description = "Agent-independent HyperMesh PCB, chip and solder meshing"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.28,<2"]
+test = ["pytest>=8,<10"]
+
+[project.scripts]
+pcbmesh = "pcbmesh.cli:main"
+pcbmesh-mcp = "pcbmesh.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+pcbmesh = ["native/*.tcl", "native/*.json"]
+
+[tool.setuptools.data-files]
+"share/pcbmesh-bridge" = ["README.md", "SKILL.md", "config.toml", "CHANGELOG.md", "mcp.connection.example.json"]
+"share/pcbmesh-bridge/docs" = ["docs/INTEGRATION.md", "docs/VERIFICATION.md", "docs/PCB-TCL-COVERAGE.md"]
+"share/pcbmesh-bridge/plugins" = ["integrations/plugins/manifest.json"]
+"share/pcbmesh-bridge/plugins/hermes" = ["integrations/hermes/adapter/__init__.py", "integrations/hermes/adapter/plugin.yaml"]
+"share/pcbmesh-bridge/examples" = ["examples/chips.json"]
+"share/pcbmesh-bridge/scripts" = ["scripts/export-mcp.py", "scripts/install-plugin.py", "scripts/verify-native.py", "scripts/audit-upstream.py"]

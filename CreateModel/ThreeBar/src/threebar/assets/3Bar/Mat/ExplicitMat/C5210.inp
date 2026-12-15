@@ -1,0 +1,8 @@
+*MATERIAL, NAME=C5210
+*DENSITY
+0.0087999999999999988,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+110000.0  ,0.34      ,0.0       
+*PLASTIC
+667.0     ,0.0       ,0.0       
+724.0     ,0.19      ,0.0       

@@ -1,0 +1,12 @@
+{
+  "algorithm": "Screwmesh extracted headless core",
+  "algorithm_sha256": "443ae512ec00291a929afdee53810e80896bbf179ef94e5e26a0d571661ec0a8",
+  "upstream_filename": "Screwmesh.tcl",
+  "upstream_sha256": "3a6b9c5f5707f4e226bac58cf76cd2a6a3ce28d7b03d8cf1a371007a8041143d",
+  "extraction": "GUI panel, Savehm, pickers and one-click flow removed; Hex8 algorithm procedures retained, with an optional portable SimLab structure_tet adapter and independent Tet4/Tet10 reload acceptance",
+  "native_target": "Windows HyperMesh 2020",
+  "simlab_target": "Optional licensed SimLab -auto with caller-supplied meshopt and input-clean scripts",
+  "native_end_to_end_verified": false,
+  "simlab_end_to_end_verified": false,
+  "license_status": "Upstream distribution authorization must be confirmed before publication"
+}

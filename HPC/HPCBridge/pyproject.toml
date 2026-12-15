@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hpcbridge"
+version = "0.2.1"
+description = "Identity-scoped HPC Slurm submission, software drafts and durable recovery"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["psutil>=5.9,<8"]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.28,<2"]
+feishu = ["requests>=2.31,<3"]
+test = ["pytest>=8,<10"]
+
+[project.scripts]
+hpcbridge = "hpcbridge.cli:main"
+hpcbridge-mcp = "hpcbridge.mcp_server:main"
+hpcbridge-monitor = "hpcbridge.worker:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.data-files]
+"share/hpcbridge" = ["README.md", "SKILL.md", "BOOTSTRAP.md", "config.example.toml", "PROVENANCE.json", "PUBLISHING.md", "CHANGELOG.md"]
+"share/hpcbridge/docs" = ["docs/INTEGRATION.md", "docs/SECURITY.md", "docs/VERIFICATION.md", "docs/GITLAB.md"]
+"share/hpcbridge/teamx-skill" = ["teamx-skill/SKILL.md", "teamx-skill/skill.toml"]
+"share/hpcbridge/deploy/ehpc" = ["deploy/ehpc/hpcbridge.toml.example"]
+"share/hpcbridge/scripts" = ["scripts/install_hpcbridge.ps1", "scripts/install_hpcbridge.bat", "scripts/load_hpcbridge_to_teamx.ps1", "scripts/ONE_CLICK_README.txt", "scripts/self_install.ps1.template", "scripts/build_one_click.py", "scripts/agent_bootstrap_hpc.py", "scripts/agent_bootstrap_hpc.ps1"]

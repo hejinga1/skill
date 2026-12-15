@@ -1,0 +1,7 @@
+*MATERIAL, NAME=LCP-1043
+*DENSITY
+0.0018,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+10000.0   ,0.3       ,0.0       
+*PLASTIC
+120.0     ,0.0       ,0.0       

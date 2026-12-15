@@ -1,0 +1,8 @@
+*MATERIAL, NAME=DUBANG-NC010
+*DENSITY
+860,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+2000.0    ,0.4       ,0.0       
+*PLASTIC
+20.0      ,0.0       ,0.0       
+27.0      ,0.45      ,0.0       

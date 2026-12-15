@@ -1,0 +1,20 @@
+{
+  "upstream_version": "2026.11.14-single.13",
+  "upstream_sha256": "9666a8e04368b1531ab8c9c7e97343052cefa9f80dcfac34f9c7c27d2b45af3b",
+  "patch_version": "portable.1",
+  "origin": "NewTetmesh single-file distribution",
+  "changes": [
+    "Explicit software configuration; no installation-specific fallback",
+    "Typed cancellation/timeout/cleanup errors; compute-only native fallback",
+    "Native merge tolerance, cancellation and nonmanifold checks",
+    "Separate native fallback messages from unresolved warnings",
+    "Owned candidate cloning, structured optimization records and strict validation",
+    "Geometry-only retry signatures; progress and per-solid checkpoint hooks",
+    "Caller-token monitor launcher with isolated SimLab environment",
+    "Millimeter raw optimization export and pre-repair volume/bounds guard",
+    "Documented equivalence mode and shortened native task paths",
+    "Exact geometry isolation for corner STEP export; no stale cross-type marks",
+    "Flatten native tetra parameter strings before createstringarray",
+    "Mesh-node bounds for FE-only candidates and scoped Module membership preservation"
+  ]
+}

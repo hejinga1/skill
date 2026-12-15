@@ -1,0 +1,11 @@
+.venv/
+.runtime/
+outputs/
+__pycache__/
+*.egg-info/
+build/
+dist/
+config.local.toml
+mcp.connection.json
+.idea/
+.vscode/

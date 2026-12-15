@@ -1,0 +1,7 @@
+*MATERIAL, NAME=PPS-20GF
+*DENSITY
+0.00141,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+5600.0    ,0.3       ,0.0       
+*PLASTIC
+120.0     ,0.0       ,0.0       

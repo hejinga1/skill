@@ -1,0 +1,7 @@
+*MATERIAL, NAME=C7701-12H
+*DENSITY
+8690,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+127000.0  ,0.3       ,0.0       
+*PLASTIC
+540.0     ,0.0       ,0.0

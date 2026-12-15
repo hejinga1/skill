@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cae-agent-toolkit"
+version = "0.1.0"
+description = "Extensible local CAE toolkit with portable Agent skills and MCP adapters"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.20,<2"]
+test = ["pytest>=8,<10"]
+
+[project.scripts]
+cae = "cae_toolkit.cli:main"
+cae-skills = "cae_toolkit.skills:main"
+cae-toolkit-mcp = "cae_toolkit.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+cae_toolkit = ["resources/*.toml", "resources/*.json", "resources/*.md"]

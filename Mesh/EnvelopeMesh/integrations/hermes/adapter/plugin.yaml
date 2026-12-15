@@ -1,0 +1,15 @@
+name: envelopemesh-native
+version: 0.1.0
+description: "Optional adapter for the independent EnvelopeMesh API; choose MCP OR plugin."
+kind: backend
+provides_tools:
+  - envelopemesh_runtime_info
+  - envelopemesh_inspect
+  - envelopemesh_plan
+  - envelopemesh_run
+  - envelopemesh_job_status
+  - envelopemesh_job_result
+  - envelopemesh_job_log
+  - envelopemesh_cancel_job
+  - envelopemesh_retry_job
+  - envelopemesh_list_jobs

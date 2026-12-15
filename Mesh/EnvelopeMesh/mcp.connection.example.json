@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "envelopemesh": {
+      "command": "<installed-package-python>",
+      "args": ["-m", "envelopemesh.mcp_server", "--home", "<EnvelopeMesh-data-directory>", "--config", "<config.toml>", "--transport", "stdio"],
+      "env": {}
+    }
+  }
+}

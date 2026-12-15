@@ -1,0 +1,8 @@
+# Local configuration belongs to the machine that will eventually run HyperMesh.
+# This file is documentation, not an executable 3Bar config.
+hypermesh:
+  hmbatch_path: "<set on execution host>"
+  abaqus_explicit_template_directory: "<set on execution host>"
+  license: "<verify separately>"
+execution_enabled: false
+# No model input, output, API key, token or absolute machine path is stored here.

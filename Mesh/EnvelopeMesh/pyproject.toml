@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "envelopemesh-bridge"
+version = "0.1.0"
+readme = "README.md"
+description = "Harness-independent HyperMesh envelope Hex8 meshing bridge"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.28,<2"]
+test = ["pytest>=8,<10"]
+
+[project.scripts]
+envelopemesh = "envelopemesh.cli:main"
+envelopemesh-mcp = "envelopemesh.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+envelopemesh = ["native/*.tcl", "native/*.json"]
+
+[tool.setuptools.data-files]
+"share/envelopemesh-bridge" = ["README.md", "SKILL.md", "config.toml", "CHANGELOG.md", "PUBLISHING.md"]
+"share/envelopemesh-bridge/docs" = ["docs/INTEGRATION.md", "docs/VERIFICATION.md", "docs/GITLAB.md"]

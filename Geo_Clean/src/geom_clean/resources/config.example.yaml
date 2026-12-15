@@ -1,0 +1,13 @@
+# Packaged defaults; software and private paths are configured by the operator.
+hmbatch_path: ""
+backend: hypermesh
+model_units: auto
+merge_requires_assembly: true
+timeout_seconds: 180
+lock_timeout_seconds: 180
+native_retries: 2
+max_iterations: 3
+geometry_precision: 0.000001
+repair_policy:
+  patch_method: surfacecreateruled_selfstitch
+  stitch_tolerance: 0.01

@@ -1,0 +1,16 @@
+name: pingbigaimesh-native
+version: 0.1.0
+description: Portable shield mixed mesh API adapter
+kind: backend
+provides_tools:
+  - pingbigaimesh_runtime_info
+  - pingbigaimesh_inspect
+  - pingbigaimesh_check
+  - pingbigaimesh_plan
+  - pingbigaimesh_run
+  - pingbigaimesh_job_status
+  - pingbigaimesh_job_result
+  - pingbigaimesh_job_log
+  - pingbigaimesh_cancel_job
+  - pingbigaimesh_retry_job
+  - pingbigaimesh_list_jobs

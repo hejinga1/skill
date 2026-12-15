@@ -1,0 +1,16 @@
+# 首次使用及迁移设备后，必须配置本机软件启动文件。
+# 单次参数 > TET_MESH_OPT_* 环境变量 > 本配置。
+[software]
+hypermesh_path = ""
+simlab_path = ""
+
+[storage]
+# 空值使用工程/用户数据目录下的 .runtime 与 outputs。
+runtime_directory = ""
+output_directory = ""
+
+[execution]
+timeout_seconds = 18000
+simlab_timeout_seconds = 3600
+lock_timeout_seconds = 18000
+cancel_grace_seconds = 110

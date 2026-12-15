@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "threebar-assistant"
+version = "0.3.3"
+description = "Staged HyperMesh three-point-bend HM modelling and FRONT/BACK INP export"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.20,<2"]
+test = ["pytest>=8,<10"]
+
+[project.scripts]
+threebar-assistant = "threebar.cli:main"
+threebar-assistant-mcp = "threebar.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+threebar = ["assets/3Bar/**/*"]
+
+[tool.setuptools.data-files]
+"share/threebar-assistant" = ["README.md", "SKILL.md", "CHANGELOG.md", "LICENSE"]
+"share/threebar-assistant/config" = ["config/config.example.toml"]
+"share/threebar-assistant/docs" = ["docs/INTEGRATION.md", "docs/REVIEW_FIXES.md", "docs/GITLAB.md"]

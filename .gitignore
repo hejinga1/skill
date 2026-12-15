@@ -1,0 +1,48 @@
+# Python / build artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Private runtime state and logs
+state/
+outbox/
+*.log
+*.sqlite3
+*.db
+
+# Local temporary / verification environments
+.tmp/
+**/.tmp/
+.verification-venv/
+**/.verification-venv/
+
+# Secrets and local configuration
+.env
+.env.*
+**/.env
+**/.env.*
+**/id_rsa
+**/id_dsa
+**/id_ed25519
+**/id_ecdsa
+**/credentials.db
+**/config.local.toml
+**/config/local.toml
+
+# Large local simulation inputs (kept on disk, not uploaded to GitHub)
+file/3bar/3bar_model/
+
+# Archives and Windows artifacts
+*.rar
+*.zip
+NUL
+Thumbs.db
+.DS_Store

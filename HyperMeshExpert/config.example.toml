@@ -1,0 +1,27 @@
+# Private paths must be configured on the real execution machine.
+[software]
+version = "2020"
+hmbatch_path = ""
+help_index = ""
+# Directory containing local hm_*.htm reference pages (read-only source).
+help_reference_dir = ""
+
+[execution]
+# disabled: no job runs. dry-run: offline receipt only.
+# native: run hmbatch locally; requires explicit plan-bound native approval.
+mode = "disabled"
+# 0 disables the CPU cap; 1-100 is a best-effort Windows Job Object cap.
+cpu_percent = 0
+
+[index]
+# Optional private API-index cache written by build-api-index (relative to this file).
+path = ""
+
+[paths]
+# Private job store for frozen plans, ledger, logs and locks. Required for jobs.
+state_dir = ""
+# Native workspace for hmbatch runs; declared outputs must stay inside it.
+workspace_dir = ""
+
+[samples]
+test_hm = ""

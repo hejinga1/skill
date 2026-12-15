@@ -1,0 +1,11 @@
+id = "threebar"
+version = "0.1.0"
+type = "project"
+description = "Build confirmed three-bar HM models and dual INP files."
+
+[capabilities]
+provides = ["model.threebar"]
+requires = []
+
+[compatibility]
+agents = ["multica", "generic"]

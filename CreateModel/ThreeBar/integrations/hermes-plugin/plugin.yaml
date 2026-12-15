@@ -1,0 +1,9 @@
+name: threebar-native
+version: 0.3.0
+description: "Optional standalone Hermes tools for staged three-point-bend modelling."
+kind: backend
+provides_tools:
+  - threebar_prepare_case
+  - threebar_inspect_case
+  - threebar_classify_step
+  - threebar_execute_case

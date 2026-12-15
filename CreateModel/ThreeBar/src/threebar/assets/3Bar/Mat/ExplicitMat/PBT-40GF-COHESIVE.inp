@@ -1,0 +1,13 @@
+*MATERIAL, NAME=PBT-40GF-COHESIVE
+*DENSITY
+0.00163   ,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+10500.0   ,0.3       ,0.0       
+*PLASTIC
+160.0     ,0.0       ,0.0       
+*DAMAGE INITIATION,  CRITERION = DUCTILE
+0.5       ,-0.5      ,1.0000E-03,0.0       
+0.018     ,0.33      ,1.0000E-03,0.0       
+0.018     ,0.5       ,1.0000E-03,0.0       
+*DAMAGE EVOLUTION, TYPE = ENERGY
+0.01      ,0.0     

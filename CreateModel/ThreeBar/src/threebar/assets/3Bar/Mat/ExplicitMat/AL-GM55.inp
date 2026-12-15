@@ -1,0 +1,8 @@
+*MATERIAL, NAME=AL-GM55
+*DENSITY
+0.0027,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+63913.0   ,0.33      ,0.0       
+*PLASTIC
+310.0     ,0.0       ,0.0       
+400.0     ,0.115     ,0.0       

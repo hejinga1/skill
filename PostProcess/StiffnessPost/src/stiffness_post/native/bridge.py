@@ -1,0 +1,203 @@
+# -*- coding: utf-8 -*-
+"""Abaqus Python 2/3 bridge around the byte-preserved legacy algorithm."""
+from __future__ import unicode_literals
+import io
+import json
+import os
+import re
+import runpy
+import sys
+import traceback
+
+
+def load_legacy():
+    return runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'legacy_post.py'), run_name='stiffness_legacy')
+
+
+def sets_inventory(odb, legacy):
+    rows = []
+    containers = [('assembly', odb.rootAssembly.nodeSets)]
+    for name in list(odb.rootAssembly.instances.keys()):
+        containers.append((str(name), odb.rootAssembly.instances[name].nodeSets))
+    for scope, repository in containers:
+        for name in list(repository.keys()):
+            nodes = legacy['_flatten_nodes'](repository[name].nodes)
+            rows.append({'ref': scope + ':' + str(name), 'name': str(name), 'scope': scope,
+                         'node_count': len(nodes), 'identities': [(str(getattr(node, 'instanceName', '') or (scope if scope != 'assembly' else '')).upper(), int(node.label)) for node in nodes]})
+    return rows
+
+
+def inspect(odb, params, legacy):
+    sets = sets_inventory(odb, legacy)
+    steps = []
+    for name in list(odb.steps.keys()):
+        step = odb.steps[name]
+        steps.append({'name': str(name), 'frame_count': len(step.frames), 'regions': [
+            {'name': str(key), 'outputs': [str(value).upper() for value in list(step.historyRegions[key].historyOutputs.keys())]}
+            for key in list(step.historyRegions.keys())]})
+    proposed = None
+    error = ''
+    try:
+        selected = legacy['_select_history_outputs'](odb, params.get('step_name', ''), params.get('node_set', 'REF-LOADROD'), params.get('displacement_node_set', ''))
+        force = [row for row in sets if row['name'].upper() == selected['force_node_set'].upper()]
+        displacement = [row for row in sets if row['name'].upper() == selected['displacement_node_set'].upper()]
+        if len(force) != 1 or len(displacement) != 1 or force[0]['node_count'] != 1 or displacement[0]['node_count'] != 1:
+            raise ValueError('Choose a qualified single-reference-node set; no implicit multi-node aggregation')
+        step = odb.steps[selected['step_name']]
+        rf_candidates = legacy['_history_output_candidates'](step, 'RF3', force[0]['name'], force[0]['identities'])
+        if len([candidate for candidate in rf_candidates if candidate[0] > 0]) > 1:
+            raise ValueError('RF3 region choice is ambiguous before CF3 fallback; explicit selection required')
+        for variable, row in ((selected['force_output'], force[0]), ('U3', displacement[0])):
+            candidates = legacy['_history_output_candidates'](step, variable, row['name'], row['identities'])
+            if len([candidate for candidate in candidates if candidate[0] > 0]) != 1:
+                raise ValueError('History region is ambiguous; explicit region selection required')
+        require_history_identity(selected['force_region_key'], selected['force_region'], force[0])
+        require_history_identity(selected['displacement_region_key'], selected['displacement_region'], displacement[0])
+        proposed = {'step_name': str(selected['step_name']), 'force_ref': force[0]['ref'], 'displacement_ref': displacement[0]['ref'],
+                    'force_region': selected['force_region_key'], 'displacement_region': selected['displacement_region_key']}
+    except Exception as exc:
+        error = str(exc)
+    return {'sets': sets, 'steps': steps, 'selection_status': 'ready' if proposed else 'requires_selection',
+            'proposed_selection': proposed, 'selection_error': error, 'units_assumed': {'force': 'N', 'length': 'mm', 'time': 'ms'}}
+
+
+def history_node_identity(region_key, region):
+    """Prefer ODB HistoryPoint identity; only an exact canonical node key can fill missing metadata."""
+    text = str(region_key)
+    matched = re.match(r'^Node\s+(.+)\.([1-9][0-9]*)$', text, re.IGNORECASE)
+    key_identity = (matched.group(1).upper(), int(matched.group(2))) if matched and matched.end() == len(text) else None
+    point = getattr(region, 'point', None)
+    node = getattr(point, 'node', None) if point is not None else None
+    if node is not None:
+        label = int(node.label)
+        if label <= 0:
+            raise ValueError('Invalid history point node identity')
+        instance = str(getattr(node, 'instanceName', '') or '')
+        if not instance:
+            instance_object = getattr(point, 'instance', None)
+            instance = str(getattr(instance_object, 'name', '') or '')
+        if instance:
+            identity = (instance.upper(), label)
+            if key_identity is not None and identity != key_identity:
+                raise ValueError('History point and region key node identities disagree')
+            return identity
+        if key_identity is not None and key_identity[1] == label:
+            return key_identity
+        raise ValueError('History point instance identity cannot be proved')
+    if key_identity is None:
+        raise ValueError('History region node identity cannot be proved')
+    return key_identity
+
+
+def require_history_identity(region_key, region, node_set):
+    identities = node_set['identities']
+    if len(identities) != 1:
+        raise ValueError('Require one selected node identity')
+    instance, label = identities[0]
+    instance = str(instance or ('ASSEMBLY' if node_set['scope'] == 'assembly' else node_set['scope'])).upper()
+    expected = (instance, int(label))
+    actual = history_node_identity(region_key, region)
+    if actual != expected:
+        raise ValueError('History region instance/node identity differs from the selected set')
+
+
+def exact_selection(odb, selection, legacy):
+    inventory = sets_inventory(odb, legacy)
+    force_sets = [row for row in inventory if row['ref'] == selection['force_ref']]
+    displacement_sets = [row for row in inventory if row['ref'] == selection['displacement_ref']]
+    if len(force_sets) != 1 or len(displacement_sets) != 1 or force_sets[0]['node_count'] != 1 or displacement_sets[0]['node_count'] != 1:
+        raise ValueError('Selection requires unique single-reference-node sets')
+    force_set, displacement_set = force_sets[0], displacement_sets[0]
+    step = odb.steps[selection['step_name']]
+    force = step.historyRegions[selection['force_region']]
+    displacement = step.historyRegions[selection['displacement_region']]
+    require_history_identity(selection['force_region'], force, force_set)
+    require_history_identity(selection['displacement_region'], displacement, displacement_set)
+    key = legacy['_history_output_key'](force.historyOutputs, 'RF3')
+    output = 'RF3'
+    if key is None or legacy['_history_output_is_zero'](force.historyOutputs[key]):
+        alternate = legacy['_history_output_key'](force.historyOutputs, 'CF3')
+        if alternate is not None:
+            key, output = alternate, 'CF3'
+    u3 = legacy['_history_output_key'](displacement.historyOutputs, 'U3')
+    if key is None or u3 is None:
+        raise ValueError('Selected regions lack RF3/CF3 or U3; inspect/select again')
+    return {'step_name': selection['step_name'], 'force_region_key': selection['force_region'], 'force_region': force,
+            'force_key': key, 'force_output': output, 'force_node_set': force_set['name'],
+            'displacement_region_key': selection['displacement_region'], 'displacement_region': displacement,
+            'u3_key': u3, 'displacement_node_set': displacement_set['name'],
+            'u3_range': legacy['_output_value_range'](displacement.historyOutputs[u3])}
+
+
+def write(path, value):
+    text = json.dumps(value, ensure_ascii=False, default=lambda item: float(item) if hasattr(item, '__float__') else str(item))
+    if not isinstance(text, type(u'')):
+        text = text.decode('utf-8')
+    with io.open(path, 'w', encoding='utf-8') as stream:
+        stream.write(text)
+
+
+def main():
+    arguments = sys.argv[1:]
+    if '--' in arguments:
+        arguments = arguments[arguments.index('--') + 1:]
+    path = next(value for value in arguments if str(value).lower().endswith('.json') and os.path.isfile(value))
+    with io.open(path, 'r', encoding='utf-8-sig') as stream:
+        request = json.load(stream)
+    result = {'success': False, 'job_id': request['job_id'], 'input_sha256': request['input_sha256'],
+              'algorithm_sha256': request['algorithm_sha256']}
+    legacy = load_legacy()
+    params = request['parameters']
+    g = legacy['stiffness_post'].__globals__
+    try:
+        if request['action'] == 'inspect':
+            odb = legacy['session'].openOdb(legacy['_abaqus_text'](request['input_path']), readOnly=True)
+            try:
+                result['inspection'] = inspect(odb, params, legacy)
+                result['success'] = True
+            finally:
+                odb.close()
+        else:
+            selection = request['selection']
+            g['_select_history_outputs'] = lambda odb, *unused: exact_selection(odb, selection, legacy)
+            peak_function = legacy['_initial_linear_peak']
+            peak_code = getattr(peak_function, '__code__', getattr(peak_function, 'func_code', None))
+            source = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'legacy_post.py')
+            with io.open(source, 'r', encoding='utf-8') as stream:
+                fallback_lines = set(index + 1 for index, line in enumerate(stream) if line.strip() == 'return series[fallback_index]')
+            trace = {'fallback': None}
+            def tracked_peak(data):
+                previous = sys.getprofile()
+                def profiler(frame, event, value):
+                    if frame.f_code is peak_code and event == 'return':
+                        trace['fallback'] = frame.f_lineno in fallback_lines
+                    if previous:
+                        previous(frame, event, value)
+                sys.setprofile(profiler)
+                try:
+                    return peak_function(data)
+                finally:
+                    sys.setprofile(previous)
+            g['_initial_linear_peak'] = tracked_peak
+            original_writer = legacy['_write_result_json']
+            def tagged_writer(destination, value):
+                value = dict(value)
+                value.update(job_id=request['job_id'], input_sha256=request['input_sha256'], algorithm_sha256=request['algorithm_sha256'])
+                value['summary']['peak_is_fallback'] = trace['fallback']
+                original_writer(destination, value)
+            g['_write_result_json'] = tagged_writer
+            value = legacy['stiffness_post'](legacy['_abaqus_text'](request['input_path']), legacy['_abaqus_text'](request['output_dir']),
+                legacy['_abaqus_text'](params['node_set']), legacy['_abaqus_text'](selection['step_name']),
+                params['cutoff_frequency_khz'], legacy['_abaqus_text'](params['displacement_node_set']),
+                params['fit_start_force_n'], params['fit_end_force_n'], legacy['_abaqus_text'](request['numeric_path']))
+            value['summary']['peak_is_fallback'] = trace['fallback']
+            result.update(value)
+            result['success'] = True
+    except Exception as exc:
+        result['error'] = str(exc)
+        result['traceback'] = traceback.format_exc()
+    write(request['result_path'], result)
+
+
+if __name__ == '__main__':
+    main()

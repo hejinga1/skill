@@ -1,0 +1,13 @@
+stages: [verify]
+verify-delivery:
+  stage: verify
+  tags: [windows, python]
+  script:
+    - python -m pip install ".[mcp,test]" wheel
+    - python -m pytest tests -q -p no:cacheprovider
+    - python -m pip wheel . --no-deps --no-build-isolation --wheel-dir dist
+    - python scripts/verify-wheel.py
+    - python scripts/verify-portability.py
+  artifacts:
+    paths: [dist/]
+    expire_in: 14 days

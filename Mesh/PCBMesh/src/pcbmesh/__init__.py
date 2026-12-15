@@ -1,0 +1,5 @@
+"""Portable PCB meshing; importing this package never starts HyperMesh."""
+__version__ = "0.2.0"
+SCHEMA_VERSION = "1.0"
+TOOL_PREFIX = "pcbmesh"
+ENV_PREFIX = "PCBMESH"

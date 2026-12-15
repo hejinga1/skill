@@ -1,0 +1,8 @@
+*MATERIAL, NAME=PA9T
+*DENSITY
+0.00145,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+12000.0   ,0.35      ,0.0       
+*PLASTIC
+60.0      ,0.0       ,0.0       
+210.0     ,0.025     ,0.0       

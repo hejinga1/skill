@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "glassmesh": {
+      "command": "<installed-package-python>",
+      "args": ["-m", "glassmesh.mcp_server", "--home", "<GlassMesh-data-directory>", "--config", "<config.toml>", "--transport", "stdio"],
+      "env": {}
+    }
+  }
+}

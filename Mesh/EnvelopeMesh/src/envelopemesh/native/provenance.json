@@ -1,0 +1,12 @@
+{
+  "algorithm": "Envelope extracted headless core",
+  "algorithm_sha256": "e211162891d15ff29155f2d4d3aa0c3f4a9d5145a03a9ddbd3637f1226b6f479",
+  "upstream_filename": "envelope.tcl",
+  "upstream_sha256": "cf5d424b39c3f059bfb385e1d30c4e3a22254092e67d615308786a8cf3161c1a",
+  "extraction": "GUI panel, Savehm, pickers and one-click flow removed; five algorithm procedures retained and adapted with simplified scratch handling, explicit failure cleanup and stricter acceptance",
+  "native_target": "Windows HyperMesh 2020",
+  "portable_additions": ["min_layers range restored to 1..1000", "Opt-in per-target partial success with failed-target cleanup and target_results"],
+  "native_end_to_end_verified": false,
+  "partial_success_native_verified": false,
+  "license_status": "Upstream distribution authorization must be confirmed before publication"
+}

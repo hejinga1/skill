@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "screwmesh": {
+      "command": "<installed-package-python>",
+      "args": ["-m", "screwmesh.mcp_server", "--home", "<ScrewMesh-data-directory>", "--config", "<config.toml>", "--transport", "stdio"],
+      "env": {}
+    }
+  }
+}

@@ -1,0 +1,11 @@
+id = "cae-orchestrator"
+version = "0.1.0"
+type = "orchestrator"
+description = "Select and coordinate CAE projects through the portable cae CLI."
+
+[capabilities]
+provides = ["cae.capabilities", "cae.doctor"]
+requires = []
+
+[compatibility]
+agents = ["multica", "generic"]

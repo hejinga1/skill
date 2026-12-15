@@ -1,0 +1,1 @@
+{"name":"pingbigaimesh","version":"0.1.0","entry_point":"pingbigaimesh.plugin:register","tool_discovery":"pingbigaimesh.api:API.tools","invocation":"pingbigaimesh.api:API.call","transport":"in-process","requires_python":">=3.11","skill":"SKILL.md"}

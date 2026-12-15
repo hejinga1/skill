@@ -1,0 +1,11 @@
+id = "stiffness-post"
+version = "0.1.0"
+type = "project"
+description = "Inspect confirmed N/mm/ms ODB stiffness data and reports."
+
+[capabilities]
+provides = ["post.stiffness"]
+requires = []
+
+[compatibility]
+agents = ["multica", "generic"]

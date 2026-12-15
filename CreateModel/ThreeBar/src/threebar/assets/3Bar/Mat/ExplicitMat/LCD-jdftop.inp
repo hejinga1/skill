@@ -1,0 +1,5 @@
+*MATERIAL, NAME=LCD-jdftop
+*DENSITY
+0.00234,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+79200.0   ,0.22      ,0.0       

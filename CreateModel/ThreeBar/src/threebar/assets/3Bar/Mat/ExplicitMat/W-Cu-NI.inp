@@ -1,0 +1,5 @@
+*MATERIAL, NAME=W-Cu-NI
+*DENSITY
+0.0152,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+235000.0  ,0.28      ,0.0       

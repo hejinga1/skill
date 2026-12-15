@@ -1,0 +1,11 @@
+id = "geom-clean"
+version = "0.1.0"
+type = "project"
+description = "Inspect and clean STEP or HM geometry with geom-clean."
+
+[capabilities]
+provides = ["geometry.clean"]
+requires = []
+
+[compatibility]
+agents = ["multica", "generic"]

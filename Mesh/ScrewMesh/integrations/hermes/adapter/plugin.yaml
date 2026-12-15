@@ -1,0 +1,15 @@
+name: screwmesh-native
+version: 0.1.0
+description: "Optional adapter for the independent ScrewMesh API; choose MCP OR plugin."
+kind: backend
+provides_tools:
+  - screwmesh_runtime_info
+  - screwmesh_inspect
+  - screwmesh_plan
+  - screwmesh_run
+  - screwmesh_job_status
+  - screwmesh_job_result
+  - screwmesh_job_log
+  - screwmesh_cancel_job
+  - screwmesh_retry_job
+  - screwmesh_list_jobs

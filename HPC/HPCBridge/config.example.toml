@@ -1,0 +1,57 @@
+# Copy into a private path outside the computation workspace.
+# Set HPCBRIDGE_CONFIG or pass --config. Never put passwords/private keys here.
+mode = "local"
+portal_url = "" # Official HTTPS HPC Portal registration URL, supplied by operator.
+
+[storage]
+state_directory = "" # Default: ~/.hpcbridge/state; protect Windows ACLs / Unix 0700.
+
+[profiles.default]
+# Preferred simple form: the user only knows the login address and account.
+login_host = "" # e.g. "hpc.example.edu.cn" or IPv4; never a shell command.
+account = "" # Linux account; never a password or token.
+port = 22
+# proxy_jump = "" # Optional bastion, "host" or "user@host".
+workspace_root = "" # Existing caller-owned local computation directory, not HOME or service state.
+remote_workshop = "~/workshop"
+# owner = "opaque authenticated principal reference" # Required for shared mode.
+
+# Advanced/legacy form: reuse an existing OpenSSH Host alias instead of login_host/account.
+# ssh_alias = "" # Alias in the operator's existing SSH configuration.
+# linux_user = "" # Private account setting; never accepted as a tool argument.
+# credential_ref = "" # Optional operator-managed reference/version; no secret value.
+
+[timeouts]
+ssh = 120
+scp = 3600
+
+# OPTIONAL SOFTWARE EXAMPLE: configure the real cluster command before enabling.
+# No command/installation/license is inferred as available merely from this template.
+# executable MUST be an absolute path; bare commands are rejected. Resolve it with
+# hpc_check_environment and use the returned resolved_paths.
+# Abaqus template mirrors the operator's known-good EHPC SMALauncher method:
+# std.out/std.err, DSY_Force_OS, srun hostname -> mp_host_list, shm:tcp,
+# abaqus_v6.env, and SMALauncher cpus/mp_mode=MPI/job/scratch/double=off.
+# For the provided EHPC site, nolicensecheck=true matches its portal script;
+# enable it only where the site license terms explicitly allow it.
+# [software.abaqus]
+# template = "abaqus"
+# executable = "/opt/abaqus/EstProducts/2022/linux_a64/code/bin/SMALauncher"
+# version = "operator-confirmed version"
+# partition = "comp"
+# license_file = "27800@license.example.edu.cn" # site FlexNet port@host
+# license_note = "Confirm Abaqus/Explicit token capacity with the HPC administrator before a large run."
+# nolicensecheck = false # The site portal may set true; enable only if licensing terms allow.
+# double = "off"
+# mpi_implementation = "IMPI"
+# modules = []
+# probe_executables = ["/opt/abaqus/EstProducts/2022/linux_a64/code/bin/SMALauncher"]
+# foreground = true
+# supports_multinode = false
+# parameters = {}
+# success_markers = ["THE ANALYSIS HAS COMPLETED SUCCESSFULLY"]
+# failure_markers = ["Abaqus/Analysis exited with errors"]
+
+# Other solvers use their own executable, arguments, modules and completion rules.
+# Without a preset, an Agent can provide script_text + executables + modules.
+# Do not set NOLICENSECHECK; it does not create license capacity.

@@ -1,0 +1,5 @@
+*MATERIAL, NAME=graphite
+*DENSITY
+0.00225,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+4800.0    ,0.17      ,0.0       

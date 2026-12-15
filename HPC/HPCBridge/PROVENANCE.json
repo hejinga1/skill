@@ -1,0 +1,12 @@
+{
+  "source": "hermes-hpc Slurm protocol and desktop persistent ledger (code only)",
+  "source_sha256": {
+    "slurm.py": "13c412e76c5a8eb11497359bc83e08289df840b8c1563e772c3c7e553a718e8c",
+    "control.py": "80751da9cf48071467e1aa0dc911a83f2c90eca93e1deb9730fab4a8d97244e7",
+    "upload.py": "f9c8a30e7e628e30b296b038906b4b0816562c12f63d65307f57c1570b4d9029",
+    "executor.py": "5c537dfcb02e4749614c1d40f2df43fea46a12fea11a9eaee36419226ce0f9a0"
+  },
+  "copied_private_configuration": false,
+  "copied_credentials": false,
+  "ledger_source_sha256": "b75d28d760f01655e06b6dc33376d35db9e0654db4aae39063825822d5530dab"
+}

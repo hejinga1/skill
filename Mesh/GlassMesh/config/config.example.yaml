@@ -1,0 +1,4 @@
+# Optional adapter environment. Main configuration is ../config.toml.
+GLASSMESH_HOME: "<execution-machine GlassMesh data directory>"
+GLASSMESH_HYPERMESH_PATH: "<installation>/hwdesktop/hm/bin/win64/hmbatch.exe"
+# Never store credentials, licenses or production model paths in this template.

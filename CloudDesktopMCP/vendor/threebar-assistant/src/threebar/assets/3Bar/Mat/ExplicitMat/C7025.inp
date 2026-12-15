@@ -1,0 +1,8 @@
+*MATERIAL, NAME=C7025
+*DENSITY
+0.00882,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+131000.0  ,0.33      ,0.0       
+*PLASTIC
+710.0     ,0.0       ,0.0       
+745.0     ,0.09      ,0.0       

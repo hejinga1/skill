@@ -1,0 +1,27 @@
+# EHPC site overlay for HPCBridge. Copy outside the computation workspace.
+mode = "local"
+
+[storage]
+state_directory = "" # Installer replaces this with <InstallRoot>/state.
+
+[timeouts]
+ssh = 120
+scp = 3600
+
+[software.abaqus]
+template = "abaqus"
+executable = "/usr/abaqus2022/SIMULIA/EstProducts/2022/linux_a64/code/bin/SMALauncher"
+version = "2022"
+partition = "comp"
+license_file = "27800@10.132.3.24"
+license_note = "Confirm Abaqus/Explicit token capacity with the HPC administrator before a large run."
+nolicensecheck = true
+double = "off"
+mpi_implementation = "IMPI"
+foreground = true
+supports_multinode = false
+modules = []
+probe_executables = ["/usr/abaqus2022/SIMULIA/EstProducts/2022/linux_a64/code/bin/SMALauncher"]
+parameters = {}
+success_markers = ["THE ANALYSIS HAS COMPLETED SUCCESSFULLY"]
+failure_markers = ["Abaqus/Analysis exited with errors"]

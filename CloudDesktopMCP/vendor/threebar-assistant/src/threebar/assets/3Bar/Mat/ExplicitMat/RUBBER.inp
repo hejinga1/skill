@@ -1,0 +1,8 @@
+*MATERIAL, NAME=RUBBER
+*DENSITY
+0.00125,0.0       
+*HYPERELASTIC, N = 1,POLYNOMIAL,POISSON = 0.495,TEST DATA INPUT
+*UNIAXIAL TEST DATA
+4.8       , 0.5       
+6.1       , 1.0       
+8.9       , 3.0       

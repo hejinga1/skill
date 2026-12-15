@@ -1,0 +1,1 @@
+{"name":"pcbmesh","version":"0.2.0","entry_point":"pcbmesh.plugin:register","tool_discovery":"pcbmesh.api:API.tools","invocation":"pcbmesh.api:API.call","transport":"in-process","requires_python":">=3.11","skill":"SKILL.md"}

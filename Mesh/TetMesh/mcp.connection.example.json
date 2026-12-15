@@ -1,0 +1,13 @@
+{
+  "transport": "stdio",
+  "command": "<PYTHON_EXE>",
+  "args": [
+    "-m",
+    "tet_mesh_opt.mcp_server",
+    "--home",
+    "<PROJECT_OR_DATA_DIR>",
+    "--config",
+    "<PROJECT_OR_DATA_DIR>/config.toml"
+  ],
+  "env": {}
+}

@@ -1,0 +1,5 @@
+# Cloud desktop only. Copy to a private directory and update actual paths.
+host = "127.0.0.1"
+port = 19484
+state_dir = "D:/CloudSimPrivate/server"
+threebar_config = "D:/CloudSimPrivate/threebar.toml"

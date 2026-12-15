@@ -1,0 +1,8 @@
+*MATERIAL, NAME=C1720
+*DENSITY
+0.00826,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+127000.0  ,0.3       ,0.0       
+*PLASTIC
+845.0     ,0.0       ,0.0       
+990.0     ,0.13      ,0.0       

@@ -1,0 +1,16 @@
+name: pcbmesh-native
+version: 0.2.0
+description: Portable PCBMesh API adapter
+kind: backend
+provides_tools:
+  - pcbmesh_runtime_info
+  - pcbmesh_inspect
+  - pcbmesh_check
+  - pcbmesh_plan
+  - pcbmesh_run
+  - pcbmesh_job_status
+  - pcbmesh_job_result
+  - pcbmesh_job_log
+  - pcbmesh_cancel_job
+  - pcbmesh_retry_job
+  - pcbmesh_list_jobs

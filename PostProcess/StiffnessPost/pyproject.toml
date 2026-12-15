@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stiffness-post"
+version = "0.1.2"
+description = "Independent staged Abaqus ODB stiffness analysis and original-template animated reporting"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["openpyxl>=3.1,<4", "Pillow>=10,<13", "psutil>=5.9,<8"]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.28,<2"]
+test = ["pytest>=8,<10"]
+
+[project.scripts]
+stiffness-post = "stiffness_post.cli:main"
+stiffness-post-mcp = "stiffness_post.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+stiffness_post = ["native/*.py", "reports/*.ps1", "reports/*.mjs", "reports/*.pptx"]
+
+[tool.setuptools.data-files]
+"share/stiffness-post" = ["README.md", "SKILL.md", "config.example.toml", "PROVENANCE.json", "PUBLISHING.md", "CHANGELOG.md"]
+"share/stiffness-post/docs" = ["docs/INTEGRATION.md", "docs/VERIFICATION.md", "docs/REVIEW_P1.md", "docs/REVIEW_P2.md", "docs/GITLAB.md"]

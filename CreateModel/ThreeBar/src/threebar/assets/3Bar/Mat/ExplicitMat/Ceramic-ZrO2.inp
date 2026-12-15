@@ -1,0 +1,5 @@
+*MATERIAL, NAME=Ceramic-ZrO2
+*DENSITY
+0.0058,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+200000.0  ,0.2       ,0.0       

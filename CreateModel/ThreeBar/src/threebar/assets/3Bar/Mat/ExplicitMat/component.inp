@@ -1,0 +1,5 @@
+*MATERIAL, NAME=component
+*DENSITY
+0.00555,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+40000.0   ,0.3       ,0.0       

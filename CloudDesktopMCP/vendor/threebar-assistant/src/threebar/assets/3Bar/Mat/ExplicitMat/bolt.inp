@@ -1,0 +1,8 @@
+*MATERIAL, NAME=bolt
+*DENSITY
+0.00782,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+200000.0  ,0.29      ,0.0       
+*PLASTIC
+1000.0    ,0.0       ,0.0       
+1152.0    ,0.2       ,0.0       

@@ -1,0 +1,13 @@
+{
+  "upstream_filename": "SolidMixedMesh.tcl",
+  "upstream_sha256": "57b6e5740fe066cbb1b10730aa187d8462fb93a7f3ab09e556f0239e98111c0e",
+  "origin": "PluginResourcePack/mesh",
+  "adaptation": "Headless native thin-solid mixed body and solder workflow",
+  "changes": ["Native basic/advanced thickness groups", "One-layer inward offset", "Qualified BACK local-plane correction", "Native exterior-face solder extraction", "Explicit solder replacement", "Complete quality queries and independent reload", "Source-node topology merge/contraction repair", "Opt-in surface_pending checkpoint for repair and volume continuation"],
+  "native_target": "Windows HyperMesh 2020",
+  "native_end_to_end_verified": true,
+  "verification_scope": "Generated 4 x 3 x 0.2 thin block; FRONT/BACK, surface/volume, old solder replacement, cancellation and retry",
+  "native_version": "2020.0.0.71",
+  "recovery_features": ["Source-node topology merge/contraction repair", "Opt-in surface_pending checkpoint", "volume stage consumes repaired source shells"],
+  "recovery_native_verified": false
+}

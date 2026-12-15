@@ -1,0 +1,7 @@
+*MATERIAL, NAME=PBT-40GF
+*DENSITY
+0.00163,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+10500.0   ,0.3       ,0.0       
+*PLASTIC
+205.0     ,0.0       ,0.0       

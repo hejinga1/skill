@@ -1,0 +1,11 @@
+id = "hpcbridge"
+version = "0.2.1"
+type = "project"
+description = "Prepare and monitor caller-owned Slurm jobs with hpcbridge."
+
+[capabilities]
+provides = ["hpc.slurm"]
+requires = []
+
+[compatibility]
+agents = ["multica", "generic"]

@@ -1,0 +1,9 @@
+# 飞书接入边界
+
+使用hpcbridge.notifications.ChannelAdapter实现真实事件认证、principal/workspace/profile映射、凭据transport、human approval reference和external job grant。不要从模型工具参数提取user_id/账号/私钥路径。
+
+构造API(config, context=authenticated_context, transport_factory=adapter.transport, approval_verifier=adapter.approve, job_authorizer=adapter.authorize_job)。每次请求都应重新解析可信会话及账户有效性，不能长期复用已撤销用户身份。
+
+FeishuSink已经提供发送协议实现，但凭据和recipient必须来自服务端安全provider；不要用请求中的receive_id决定目标。发送器尚未用真实飞书验收，不自动安装插件、修改Hermes配置或注册服务。
+
+共享worker由可信宿主持有用户上下文和凭据provider调用poll_once/dispatch_outbox，不能用standalone local monitor替代多用户身份。

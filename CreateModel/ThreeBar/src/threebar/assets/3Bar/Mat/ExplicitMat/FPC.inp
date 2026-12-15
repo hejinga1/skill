@@ -1,0 +1,5 @@
+*MATERIAL, NAME=FPC
+*DENSITY
+0.00132,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+2700.0    ,0.37      ,0.0       

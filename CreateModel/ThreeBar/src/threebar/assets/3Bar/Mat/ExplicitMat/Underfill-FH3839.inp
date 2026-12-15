@@ -1,0 +1,5 @@
+*MATERIAL, NAME=Underfill-FH3839
+*DENSITY
+0.00108,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+577.0     ,0.3       ,0.0       

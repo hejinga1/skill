@@ -1,0 +1,1 @@
+{"mcpServers":{"pingbigaimesh":{"command":"C:/YOUR_ENV/Scripts/python.exe","args":["-m","pingbigaimesh.mcp_server","--home","C:/YOUR_DATA/pingbigaiMesh","--transport","stdio"]}}}

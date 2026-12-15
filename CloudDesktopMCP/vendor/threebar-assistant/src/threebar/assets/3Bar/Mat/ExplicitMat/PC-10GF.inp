@@ -1,0 +1,10 @@
+*MATERIAL, NAME=PC-10GF
+*DENSITY
+0.00125,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+3750.0    ,0.3       ,0.0       
+*PLASTIC, HARDENING=ISOTROPIC
+89.0      ,0.0       ,0.0       
+95.0      ,0.01405   ,0.0       
+98.0      ,0.111     ,0.0       
+100.4     ,0.278     ,0.0       

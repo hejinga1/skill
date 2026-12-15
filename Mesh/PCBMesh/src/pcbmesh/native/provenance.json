@@ -1,0 +1,18 @@
+{
+  "upstream_filename": "PCB.tcl",
+  "upstream_sha256": "1d4895e8a2b86188207c855f8c139b0b72adeab6a2086c40398949e7b5c7c1ca",
+  "upstream_procedure_count": 92,
+  "origin": "PluginResourcePack/mesh",
+  "adaptation": "Headless portable PCB, chip, solder and film workflow",
+  "changes": ["Namespaced helpers", "Owned copies of pad curves", "Explicit stages and free-line IDs", "Frozen-model transaction boundary", "Complete Jacobian and reference inventory", "Independent saved-model reload", "Opt-in face_pending surface checkpoints with continue and cleanup_work stages"],
+  "native_target": "Windows HyperMesh 2020",
+  "native_end_to_end_verified": true,
+  "verification_scope": "Generated flat PCB with six circular TOP pads and six BOTTOM pads; TOP/BOTTOM chip workflows, board auto/steps and explicit cleanup",
+  "native_version": "2020.0.0.71",
+  "additional_adaptations": ["Quality-gated circular pad O-grid", "Positive-Z solder source and explicit BOTTOM direction", "Native temporary-node deletion and live-ID filtering", "Owned Module/set/surface-object membership"],
+  "portable_version": "0.2.0",
+  "recovery_features": ["Opt-in face_pending surface checkpoint", "continue stage from saved Quad4 work component", "cleanup_work stage for historical __PCBMesh_WORK_* components"],
+  "parity_features": ["Reuse validated existing chip/solder/film mesh", "Extract missing chip film from existing body", "Keep empty collectors and clear all solder materials", "Replace PCB body/film and retain named set IDs", "Additional pad-curve collectors"],
+  "verification_note": "0.2.0 native verification passed base workflows, existing-mesh reuse, PCB/set-ID-preserving replacement, missing-film extraction, all-material cleanup/regeneration and extra pad collectors; foreign-reference replacement correctly refused",
+  "recovery_native_verified": false
+}

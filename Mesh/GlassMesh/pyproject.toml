@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "glassmesh-bridge"
+version = "0.2.1"
+readme = "README.md"
+description = "Harness-independent HyperMesh glass meshing bridge"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.28,<2"]
+test = ["pytest>=8,<10"]
+
+[project.scripts]
+glassmesh = "glassmesh.cli:main"
+glassmesh-mcp = "glassmesh.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+glassmesh = ["native/*.tcl", "native/*.json"]
+
+[tool.setuptools.data-files]
+"share/glassmesh-bridge" = ["README.md", "SKILL.md", "config.toml", "CHANGELOG.md", "PUBLISHING.md"]
+"share/glassmesh-bridge/docs" = ["docs/INTEGRATION.md", "docs/VERIFICATION.md", "docs/GITLAB.md"]

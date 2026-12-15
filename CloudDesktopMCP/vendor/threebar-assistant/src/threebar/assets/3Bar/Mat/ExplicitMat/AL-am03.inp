@@ -1,0 +1,8 @@
+*MATERIAL, NAME=AL-am03
+*DENSITY
+0.00265,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+67000.0   ,0.3       ,0.0       
+*PLASTIC
+250.0     ,0.0       ,0.0       
+340.0     ,0.03      ,0.0       

@@ -1,0 +1,1 @@
+{"mcpServers":{"pcbmesh":{"command":"C:/YOUR_ENV/Scripts/python.exe","args":["-m","pcbmesh.mcp_server","--home","C:/YOUR_DATA/PCBMesh","--transport","stdio"]}}}

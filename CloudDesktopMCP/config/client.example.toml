@@ -1,0 +1,7 @@
+# Private client configuration. Copy outside the distributable project.
+# Remote access must use a trusted HTTPS endpoint. Plain HTTP is loopback-only.
+endpoint = "https://your-approved-cloud-endpoint.example"
+agent_key_file = "D:/CloudSimPrivate/client/agent.key"
+# Agents can only upload from / download into these operator-configured roots.
+upload_root = "D:/CloudSimPrivate/client/models"
+download_root = "D:/CloudSimPrivate/client/results"

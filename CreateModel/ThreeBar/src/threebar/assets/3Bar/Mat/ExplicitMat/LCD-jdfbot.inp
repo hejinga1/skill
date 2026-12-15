@@ -1,0 +1,5 @@
+*MATERIAL, NAME=LCD-jdfbot
+*DENSITY
+0.00234,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+79800.0   ,0.22      ,0.0       

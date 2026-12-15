@@ -1,0 +1,18 @@
+# Copy to a private config path; STIFFNESS_POST_CONFIG or --config selects it.
+[software]
+abaqus_executable = "" # Actual SMALauncher.exe on Windows, not a command string.
+
+[storage]
+runtime_directory = "" # Default ~/.stiffnesspost/runtime; enough space for ODB snapshots.
+
+[execution]
+timeout_seconds = 7200
+report_timeout_seconds = 600
+
+[report]
+backend = "office" # Original PowerPoint COM/media pipeline; Windows + PowerPoint required.
+node_executable = "" # Only used if backend=node; explicitly configured, no Codex cache lookup.
+node_modules = ""
+
+# Fixed convention: N / mm / ms; numeric cutoff 3.0 is 3 kHz (=3000 Hz).
+# Algorithm defaults are unchanged: REF-LOADROD, RF3->CF3 fallback, fit 20..140 N.

@@ -1,0 +1,8 @@
+*MATERIAL, NAME=CopperS
+*DENSITY
+0.0076999999999999994,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+110000.0  ,0.343     ,0.0       
+*PLASTIC
+20.0      ,0.0       ,0.0       
+30.0      ,2.0000E-04,0.0       

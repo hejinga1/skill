@@ -1,0 +1,5 @@
+{
+  "cad_io": {"module": "geom_clean.mcp.cad_io_server"},
+  "geom_check": {"module": "geom_clean.mcp.geom_check_server"},
+  "geom_repair": {"module": "geom_clean.mcp.geom_repair_server"}
+}

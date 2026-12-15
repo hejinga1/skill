@@ -1,0 +1,8 @@
+*MATERIAL, NAME=PMMA
+*DENSITY
+0.00115,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+2410.0    ,0.35      ,0.0       
+*PLASTIC
+51.7      ,0.0       ,0.0       
+61.0      ,0.6       ,0.0       

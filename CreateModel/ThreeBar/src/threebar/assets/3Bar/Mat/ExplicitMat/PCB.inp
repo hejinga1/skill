@@ -1,0 +1,5 @@
+*MATERIAL, NAME=PCB
+*DENSITY
+0.0029,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+21600.0   ,0.16      ,0.0       

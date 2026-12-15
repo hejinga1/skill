@@ -1,0 +1,15 @@
+name: fpcmesh-native
+version: 0.1.0
+description: "Optional adapter for the independent FPCMesh API; choose MCP OR plugin."
+kind: backend
+provides_tools:
+  - fpcmesh_runtime_info
+  - fpcmesh_inspect
+  - fpcmesh_plan
+  - fpcmesh_run
+  - fpcmesh_job_status
+  - fpcmesh_job_result
+  - fpcmesh_job_log
+  - fpcmesh_cancel_job
+  - fpcmesh_retry_job
+  - fpcmesh_list_jobs

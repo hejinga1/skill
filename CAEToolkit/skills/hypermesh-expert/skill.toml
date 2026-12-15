@@ -1,0 +1,11 @@
+id = "hypermesh-expert"
+version = "0.1.0"
+type = "project"
+description = "Use controlled HyperMesh API lookup and approved native jobs."
+
+[capabilities]
+provides = ["hypermesh.expert"]
+requires = []
+
+[compatibility]
+agents = ["multica", "generic"]

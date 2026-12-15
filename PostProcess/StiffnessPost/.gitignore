@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+pytest-of-*/
+*.egg-info/
+build/
+dist/
+runtime/
+outputs/
+config.toml
+config/local.toml
+*.odb
+*.log
+*.sqlite3
+.env
+mcp.connection.json

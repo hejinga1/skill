@@ -1,0 +1,5 @@
+*MATERIAL, NAME=BATTERY
+*DENSITY
+0.0025,0.0       
+*ELASTIC, TYPE = ISOTROPIC
+2500.0    ,0.3       ,0.0       
