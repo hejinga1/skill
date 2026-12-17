@@ -18,7 +18,14 @@ part_intent: auto
 sheet_component_patterns: []
 solid_component_patterns: []
 geometry_precision: 0.000001
+# 规则按列表顺序执行；prefix 默认首条，alpha_suffix 默认第二条。
+# prefix 的 base 捕获值会原样作为目标名（包括尾部下划线）；
+# alpha_suffix 按字母基名归并，忽略末尾数字段及其分隔符。
 component_name_rules:
+  - rule: prefix
+    pattern: '^(?P<base>04_PANDORA_MID_COVER_(?:MET|PLA)_).*$'
+  - rule: alpha_suffix
+    pattern: '^(?P<base>[^\d]*?[^\W\d_])[_\-\s.]*\d+(?:[_\-\s.]*\d+)*$'
   - rule: body_suffix
     pattern: '^(?P<base>.+?)(?P<path>(?:_+[0-9]+)*)_body(?P<body>[0-9]+)(?:\.(?P<copy>[0-9]+))?$'
   - rule: copy_suffix

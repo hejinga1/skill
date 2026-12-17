@@ -1,11 +1,12 @@
 # Copy to config/local.toml and set local machine paths. Never commit tokens.
 hmbatch_path = "C:/path/to/hmbatch.exe"
-simlab_path = "C:/path/to/SimLab.bat"
+# Optional: only needed by upstream meshing skills or legacy custom bundles.
+# simlab_path = "C:/path/to/SimLab.bat"
 template_path = "C:/path/to/abaqus/explicit"
 # Optional: default is the bundle vendored in this repository (assets/3Bar).
 # Set an external bundle here or via THREEBAR_BUNDLE when replacing resources.
 # scripts_dir = "C:/path/to/bundle"
-# Optional persistent private diagnostics (request/response/logs); not a solver template directory.
+# Optional private diagnostics workspace (request/response/logs); deleted after success.
 # diagnostics_dir = "C:/private/threebar-diagnostics"
 # Native executable/template paths must be nonempty files; timeouts are positive integers.
 

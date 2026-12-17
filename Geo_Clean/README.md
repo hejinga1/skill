@@ -5,7 +5,7 @@
 独立的 HyperMesh 几何清理项目：一个 SKILL、三个官方 SDK stdio MCP、共享原生执行器和自动 Runner。
 核心无任何 harness 依赖；提供 Runner CLI 与三个 MCP 服务两种接入方式，可被任意 Agent 或项目调用
 （从 GitLab 安装即可）。Hermes 技能与本地调用入口作为可选集成示例保留在 `integrations/hermes/`。
-用户只提供 `.stp/.step/.hm` 路径；默认先另存为工作 HM，处理结果和错误直接返回，工作目录最终只保留该 HM。
+用户只提供 `.stp/.step/.hm` 路径；默认在输入文件所在目录直接输出一个 HM，不创建时间戳任务文件夹。临时处理目录位于 runtime/系统临时目录，结束后清理。
 只有明确要求原地修改传入的 `.hm` 时才使用 `--in-place-hm`；`.stp/.step` 始终必须另存为 HM。
 版本发布说明见 [`CHANGELOG.md`](CHANGELOG.md)。
 
@@ -43,7 +43,8 @@ hmbatch_path: D:/soft/hypermesh/Altair/2020/hwdesktop/hm/bin/win64/hmbatch.exe
 
 `--config <文件>` 使用指定私有配置，相对软件/暂存路径按该配置目录解析（显式GEOM_CLEAN_ROOT优先）。源码默认合并项目config示例与local文件；安装版默认使用用户`.geom-clean/config/config.local.yaml`，包内默认配置与MCP manifest无需源码目录。
 仅执行整理分类时添加 `--classify-only`：导入、Assembly核对、名称归并、保存重载和清理，几何有效性状态为 `not_checked`。
-源目录不可写且用户确认其他位置时，可用 `--output-dir <已确认目录>` 指定任务目录的父位置；原输入及唯一HM文件名保持不变，清理仅覆盖本次新建的子目录。
+默认输出到输入文件所在目录：`.stp/.step` 输出 `<stem>.hm`，`.hm` 输出 `<stem>-01.hm`；目标已存在时自动递增 `-02`、`-03`，不覆盖源文件或历史成果。
+需要指定其他位置时，可用 `--output-dir <已存在目录>` 直接指定输出目录；不会创建任务子目录，目录不存在时直接报错。
 明确要求修改传入的 HM 时添加 `--in-place-hm`：仅接受 `.hm`，不能与 `--output-dir` 同用；全部修复和重载验收通过后，才原子替换原 HM。暂存、清理和最终替换前都会再次检查取消；失败或取消时原文件字节保持不变，并删除本次生成的全部临时文件。结果记录 `input_sha256_before` / `input_sha256_after`。
 `HYPERMESH_BATCH_EXE` 可覆盖软件路径。完整策略和名称正则见默认配置及 [`integrations/hermes/skill/SKILL.md`](integrations/hermes/skill/SKILL.md)。
 
@@ -60,34 +61,33 @@ hermes chat -s geom-clean -q "对指定STEP/HM进行整理分类"
 Hermes的终端需能访问本机模型和HyperMesh。现有配置使用SSH终端时，可使用本次调用的本地入口：
 
 ```powershell
-& "D:\hermes-desktop\venv\Scripts\python.exe" .\integrations\hermes\run-hermes-local.py --home "D:\hermes-desktop\hermes-home" --input "<STEP/HM路径>" --output-dir "<已确认输出目录>"
+& "D:\hermes-desktop\venv\Scripts\python.exe" .\integrations\hermes\run-hermes-local.py --home "D:\hermes-desktop\hermes-home" --input "<STEP/HM路径>" --output-dir "<已存在输出目录>"
 ```
 
 安装到其他Hermes目录时执行 `python integrations/hermes/install-hermes-skill.py --home <Hermes数据目录>`。安装器在项目已可直接发现时复用正式入口，其他位置则导出技能，并拒绝覆盖已有同名文件。
 
 ## 自动流程
 
-以下为默认另存模式；`--in-place-hm` 仅在最终验收通过后把工作 HM 原子替换回原输入路径。
+以下为默认直接输出模式；`--in-place-hm` 仅在最终验收通过后把工作 HM 原子替换回原输入路径。
 
-1. 在原输入旁创建 `<stem>_MMDD_HHMM`；同一分钟冲突追加 `_01`、`_02`，固定首次另存路径 `<stem>.hm`。
-2. 冻结并校验输入；STEP使用 `auto_detect` 和 `CreationType=TreeOfComponents` 导入并结束batch后另存，HM输入加载后另存。建立原组件用途/几何快照。
+1. 在 runtime/系统临时目录创建本次专用工作目录；输出位置不创建时间戳任务文件夹。
+2. 冻结并校验输入；STEP使用 `auto_detect` 和 `CreationType=TreeOfComponents` 导入并结束batch后另存到工作目录，HM输入加载副本后另存。建立原组件用途/几何快照。
 3. **先修复几何**：原生提取红边，取得线/面/实体所有者和连通关系。用途来自 CAD 定义、原生闭合实体或项目策略，未知用途保留并报告。
 4. 已判定游离面/重复面先删除，再读取新保存 HM 获取当前 ID；逐缺口补面、保存和复检。
 5. **修复后成体**：对修复后原生封闭且尚未成体的适用面组逐组创建实体（`*solids_create_from_surfaces 1 4 -1 2`）；每组独立评估，其它组件的缺陷不会让整批成体被跳过；独立失败组保留检查点并继续其他组。
 6. **再分类合并**：按名称规则生成候选，默认核对 Assembly 层级/完整归属/隔离范围后归并（`merge_requires_assembly: false` 时只按名称）；合并完成后删除空组件。
-7. **合并后扫描与最终验收**：对合并后的模型重新扫描，再保存到固定路径，调用 `load_model(..., validate_assemblies=true)` 重新核对装配，并做完整几何复检。
-8. 关闭服务和原生进程，删除本次快照、请求、日志、审计和中间模型，任务目录只保留最终 HM；返回最终状态、HM 路径、处理数量及检查/错误详情。
+7. **合并后扫描与最终验收**：对合并后的模型重新扫描，调用 `load_model(..., validate_assemblies=true)` 重新核对装配，并做完整几何复检。
+8. 关闭服务和原生进程，把已验收工作 HM 原子发布到直接输出路径；删除本次快照、请求、日志、审计、中间模型和临时工作目录；返回最终状态、HM 路径、处理数量及检查/错误详情。
 
 ```text
 源目录/
 ├── housing.stp
-└── housing_MMDD_HHMM/
-    └── housing.hm
+└── housing.hm
 ```
 
 成功返回 `passed`，失败返回 `failed`，取消返回 `cancelled`；`validation_passed` 单独表示最终重载检查结果。CLI 成功退出码为 0，其余为 1。
 普通阶段失败后也会尝试重载已有保留模型；任务失败而保留模型复检通过时，`status=failed`、`validation_passed=true` 分别汇报执行与检查结果。
-默认另存模式下，失败/取消也保留最后有效保存的单一 HM；未成功保存 HM 时删除空工作目录。最终路径被锁定等收尾错误会直接返回，并保留恢复模型及其实际路径。
+默认直接输出模式下，失败/取消时若已有最后有效保存的 HM，会直接发布为唯一输出文件；尚未生成可保存 HM 时不产生输出。临时工作目录始终清理，不在输出位置遗留任务文件夹。
 `--in-place-hm` 模式下，失败、取消或提交前清理失败均不替换原文件；原 HM 保持进入任务前的字节，临时工作目录和生成 HM 全部清理。
 
 ## 三个 MCP
@@ -118,7 +118,7 @@ Runner 依据 `config/mcp_servers.json` 启动服务并检查精确工具集合�
 - 身份由平台后端在进程启动时注入；工具参数、模型输出、配置文件都不能充当身份。
 - 每个调用者的 `input_path`/`output_path` 必须位于其工作区内：绝对路径、`..` 逃逸、符号链接一律拒绝；MCP 工具的 `output_path` 必须不存在，且不得覆盖已检查的输入模型。Runner 的 `--in-place-hm` 是独立的上层提交模式，只在最终验收通过后替换原文件。
 - 每次操作（含被拒绝的尝试）在该调用者工作区 `audit/operations.jsonl` 追加一条有界记录：调用者、操作、工作区相对路径、模型 SHA-256、耗时、状态；不记录完整原生日志或错误堆叠。
-- 默认模式下 Runner 结束时删除任务工作区内的审计和全部中间文件，只保留最终 `<stem>.hm`；原地模式失败/取消时删除全部生成文件，成功时只保留已替换的原 HM。审计仅用于本次执行期间，不随产物保留。
+- 默认模式下 Runner 结束时删除 runtime 临时工作区内的审计和全部中间文件，只在输入目录或指定输出目录保留一个直接输出的 HM；原地模式失败/取消时删除全部生成文件，成功时只保留已替换的原 HM。审计仅用于本次执行期间，不随产物保留。
 - 本地单人 CLI 使用固定本地身份（`local-runner`/`local-client`）与默认工作区；平台接入必须显式注入。
 
 该约束是应用层路径白名单，不是操作系统级隔离：同一 Windows 账户下的其他进程仍可访问这些文件。真正的多租户隔离需要独立的进程／账户边界，不在本项目范围内。
@@ -128,6 +128,9 @@ Runner 依据 `config/mcp_servers.json` 启动服务并检查精确工具集合�
 - STEP导入先执行 `*setgeomrefinelevel 1`，使用 `CreationType=TreeOfComponents`、`SplitComponents=Body`、属性/原始ID/标签元数据及坐标系导入参数，随后执行 `*end_batch_import`，保留实际装配树。
 - `import_settings` 返回读取器、细化级别、创建类型、完整30项导入参数及batch完成状态。`TargetUnits=CAD units`、`ScaleFactor=1.0` 保留CAD坐标尺度；完整命令见SKILL第4节。
 - 分类使用“名称候选 + Assembly核对”，记录装配ID/名称、父子层级、完整路径及多重归属。默认（`merge_requires_assembly: true`）同名但完整装配归属不同的组件分别分类；共同祖先不能代替归属一致性。设为 `false` 时先只按名称归并、忽略 Assembly 归属差异，合并后的实体计数/原生引用仍校验。
+- 默认启用首条 `prefix` 规则，按 `base` 捕获值归并整个组件族并保留尾部下划线。例如 `^(?P<base>04_PANDORA_MID_COVER_(?:MET|PLA)_).*$` 会将 MET/PLA 的 body、copy、数字后缀组件分别归并为 `04_PANDORA_MID_COVER_MET_` 和 `04_PANDORA_MID_COVER_PLA_`。
+- 第二条默认启用 `alpha_suffix` 字母基名规则：组件名字母基名相同、仅末尾数字段或数字分隔符不同时归为同一类，例如 `Part1`、`Part_2`、`Part-3`、`Part5.6` 归并为 `Part`；大小写或基名内部字母不同则保持分类。
+- 检测到破面、缺口、游离面或多余重复面等可修复缺陷时自动修复并复检，不询问是否修复；证据不足、用途不明或无法可靠修复时才停止该项并报告。
 - 每个Assembly按递归组件成员核对隔离显示的面/实体/单元，归并后再次核对范围。隔离运行在独立只读原生会话中，显示状态不写入最终HM。
 - `validation_scope` 列明原生线拓扑/正长度、面面积/边界环、实体闭合 bounds/正体积、全形面重合、同连通对象相交及用途/红边检查。
 - 验收要求完整检查清单；缺项、空清单或把必需项任意改为可选均不能通过。没有现有实体时体积项明确记录不适用依据，成体后重新成为必需检查。
@@ -161,7 +164,7 @@ Assembly隔离参考（实际名称/ID从当前模型读取）：
 .\.venv\Scripts\python.exe -B -m unittest discover -s tests
 ```
 
-全部测试不启动 HyperMesh、不联网。本轮120项运行；Windows无开发者模式时符号链接用例跳过。覆盖范围与未覆盖项见 [`tests/README.md`](tests/README.md)。
+全部测试不启动 HyperMesh、不联网。本轮137项运行；Windows无开发者模式时符号链接用例跳过。覆盖范围与未覆盖项见 [`tests/README.md`](tests/README.md)。
 
 ## 已知限制
 

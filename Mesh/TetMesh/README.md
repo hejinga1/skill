@@ -2,7 +2,7 @@
 
 独立GitLab仓库的CI构建/隔离安装和上传边界见[docs/GITLAB.md](docs/GITLAB.md)。
 
-本地打包整改版本，未发布；SKILL/接入指南已登记到包配置，新wheel尚需实际构建与隔离安装。算法与原生资产未改，历史原生验证未重跑。
+本地整改版本，未发布；本轮更新 STP/HM 输入、HM 原位原子交付、无 GUI 约束和终态清理。网格计算算子保持当前内置脚本，输入输出/验收协议已更新；最新实机验收以 `VERIFICATION.md` 的本轮记录为准。
 
 独立的 HyperMesh/SimLab 四面体划分、四角加密与已有网格优化工程。
 核心无任何 harness 依赖；提供 Python API、JSON CLI、标准 MCP stdio 三种接入方式，
@@ -10,6 +10,15 @@
 算法基线为 `2026.11.14-single.13`，本工程适配修订为 `portable.1`。
 
 **接入方先读 [`docs/INTEGRATION.md`](docs/INTEGRATION.md)**：三种调用方式、并发模型、配置优先级与 Windows 前置条件。
+
+## 当前执行规则（2026-12-16）
+
+- 输入 STP/STEP：交付 `<输入stem>-mesh.hm`，源文件不变；输入 HM：已验收网格原子写回输入原路径，不生成第二个最终 HM。
+- 严格使用包内 `NewTetmesh.tcl` 的现有划分/优化入口，不在 Python 重组网格算法。除非用户明确要求，全部网格参数采用脚本默认值；默认不四角加密，默认开启自动优化。
+- 不打开任何软件 GUI：HyperMesh 仅允许 `hmbatch.exe`，SimLab 使用 `-nographics`，禁止选择面板和文件对话框。
+- 处理只能在受控临时目录内生成必要交换文件；成功、失败、中止均清理脚本、测试文件、Tcl、日志、STEP/INP、JSON 和检查点。最终 `returned_files` 最多一个真实 HM。
+- 原位计算使用冻结副本，只有独立重载/网格验收通过的模型可提交。失败保留最近已验收阶段；没有成功阶段时 HM 保持原输入，STP 返回零文件，不伪造无网格 HM。
+- 任务记录属于服务状态，不是模型交付物；中间文件目录删除后仍可重复查询结果。实机结果以本轮验证记录为准，不用历史记录冒充当前验收。
 
 ## 必须配置软件路径
 
@@ -51,7 +60,7 @@ tet-mesh-opt tools
 tet-mesh-opt inspect --input "C:\models\part.hm" --hypermesh-path "C:\Altair\hmbatch.exe" --wait
 tet-mesh-opt generate --input "C:\models\part.hm" --components 1 --simlab-path "C:\SimLab\SimLab.bat" --wait
 tet-mesh-opt generate --input "C:\models\frame.hm" --components 1,2 --refine-corners --corner-size 0.3 --wait
-tet-mesh-opt generate --input "C:\models\frame.hm" --components 1 --output-directory "D:\out" --wait
+tet-mesh-opt generate --input "C:\models\frame.stp" --components 1 --output-directory "D:\out" --wait
 tet-mesh-opt optimize --input "C:\models\meshed.hm" --components 1 --wait
 tet-mesh-opt check --input "C:\models\meshed.hm" --components 1 --wait
 tet-mesh-opt status <job_id>
@@ -88,9 +97,9 @@ MCP 在每次调用时读取配置；已提交作业使用其冻结配置。
 
 ## 功能与验收契约
 
-- 生成/检查输入：`.hm/.stp/.step`（网格质量检查及已有网格优化要求 HM）。
+- 公共生成输入接受 STP/STEP 和 HM；已有网格优化/质量检查只接受 HM，拒绝其它格式。
 - 输入单位为毫米，尺寸参数为毫米；四角识别使用全局 XY，角区长度依据 X 向包围盒宽度。
-- STEP 导入采用 TreeOfComponents 的完整装配导入参数；HM 保留原 ID。
+- HM 加载副本并保留原 ID；STP/STEP 在受控原生会话中导入，查询其实际组件 ID，不发布中间几何 HM。
 - 输入被冻结并记录 SHA-256；使用 inspect 返回的模型路径/哈希和实际 ID。ID 不可跨修改后的模型复用。
 - 默认尺寸 0.5、最小尺寸 0.025、坍塌比 0.1、孔分段 8、四角比例 5、角部尺寸 0.3。
 - 最大边长默认 5×全局尺寸；原生节点合并容差默认 0.2×最小尺寸。最小尺寸小于全局/启用角部尺寸的 25%。
@@ -104,14 +113,13 @@ MCP 在每次调用时读取配置；已提交作业使用其冻结配置。
 
 ## 成果、任务与恢复
 
-成果默认写入输入文件所在目录的 `mesh/` 子目录（不存在则新建），文件名沿用输入模型名；
-可用工具参数 `output_directory` / CLI `--output-directory` 指定目录。同名输出会被覆盖，输入文件本身永不覆盖。
-任务库、冻结输入、日志、检查点在 `.runtime/`；作业结束清理执行文件，结果读取一次后作业记录一并删除。
+STP/STEP 成果默认写入输入目录，文件名为 `<输入stem>-mesh.hm`；可指定已存在的 `output_directory`，已有输出拒绝覆盖。HM 成果固定在输入原路径，独立网格验收通过后原子写回，不产生第二个最终 HM。
+任务库在 `.runtime/`；作业终态删除冻结输入、脚本、日志、检查点和全部中间文件，只交付最终或已验收回退 HM。服务任务记录保留，结果可重复读取；STP 无已验收网格时交付零文件。
 可由 `--home`、`TET_MESH_OPT_HOME`、storage 配置改变位置；路径相对于配置文件解析。
-只发布经过重载验收的模型，阶段部分失败仍明确标记 partial。
+只发布经过网格与重载验收的模型；阶段部分失败时返回最近一个已验收的生成 HM。HM 无成功步骤则原文件不变；STP 无验收网格则返回零文件。结果记录 `returned_files`、`fallback_path` / `fallback_sha256`，最多一个 HM。
 MCP、CLI 和 plugin 使用同一 runtime 时共享 SQLite 作业库和 OS 原生执行锁。
 worker 异常退出会报告 interrupted；后续原生执行或重试先确认该作业进程清理。
-重试锁定输入哈希、参数与代码哈希；匹配时复用已验证生成检查点，否则重新隔离执行。
+重试锁定输入哈希、参数与代码哈希，从原始 STP/HM 完整重跑，不复用已清理的检查点。HM 已原位交付导致哈希变化时，重新 inspect 当前 HM 并选择适当操作。
 
 后端自动使用 Windows 8.3 文件系统别名，缩短原生工作路径并支持中文安装/模型路径；数据位置及公开成果路径不改变。
 未提供短路径别名的卷需使用较短的 ASCII 工作目录；SimLab 批处理参数须能由 CP936 表示。

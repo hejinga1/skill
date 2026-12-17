@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import inspect
 import os
 from functools import wraps
 
@@ -13,6 +14,13 @@ from ..hypermesh_executor import HyperMeshError
 
 
 def result_handler(function):
+    # FastMCP versions differ in whether they follow ``__wrapped__`` when
+    # inspecting decorated bound methods. Publish the bound signature explicitly
+    # so the tool schema can never leak the instance ``self`` parameter.
+    signature = inspect.signature(function)
+    if "self" in signature.parameters:
+        raise ValueError(f"MCP tool signature must not expose self: {function.__name__}")
+
     @wraps(function)
     def call(*args, **kwargs):
         try:
@@ -23,6 +31,8 @@ def result_handler(function):
             return {"success": False, "error": {"stage": "caller", "message": str(error)}}
         except (ValueError, OSError, KeyError, TypeError) as error:
             return {"success": False, "error": {"stage": function.__name__, "message": str(error)}}
+
+    call.__signature__ = signature  # type: ignore[attr-defined]
     return call
 
 

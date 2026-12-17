@@ -34,13 +34,13 @@ python -m geom_clean.runner --input "D:\models\housing.hm" --json   # 机器可�
 契约要点：
 
 - **退出码**：成功 `0`，其余 `1`；`--json` 输出单个 JSON 对象（`passed`/`failed`/`cancelled`，`validation_passed` 单独表示最终重载检查结果）
-- 默认任务目录固定为源旁 `<stem>_MMDD_HHMM`（同分钟冲突追加 `_01`/`_02`），最终只保留一个 `<stem>.hm`；源文件受哈希保护
+- 默认在输入文件所在目录直接输出一个 HM，不创建时间戳任务文件夹；`.stp/.step` 为 `<stem>.hm`，`.hm` 为 `<stem>-01.hm`，已存在时递增 `-02`、`-03`，不覆盖源文件或历史成果
+- `--output-dir` 必须是已存在的目录，HM 直接保存到该目录，不再创建任务子目录
 - `--in-place-hm` 仅接受 `.hm`，不能与 `--output-dir` 同用；工作副本完成全部重载验收后才原子替换原文件，暂存、清理和替换前均检查取消，失败或取消保持原文件不变并清理全部生成文件
-- 原地模式结果包含 `in_place=true`、`input_sha256_before`、`input_sha256_after`；默认模式仍返回工作 HM 路径
+- 原地模式结果包含 `in_place=true`、`input_sha256_before`、`input_sha256_after`；默认模式 `final_model_path` 指向直接输出的 HM
 - `--config <文件>` 指定配置；默认合并 `config/config.example.yaml` 与 `config/config.local.yaml`
 - 组件归并默认要求同一完整 Assembly 归属（`merge_requires_assembly: true`）；设为 `false` 时仅按名称归并
-- `HYPERMESH_BATCH_EXE` 环境变量可覆盖 `hmbatch_path`；`--output-dir` 需用户确认后指定任务目录父位置
-- 源目录不可写时不静默改位置，按工具返回的真实路径汇报
+- `HYPERMESH_BATCH_EXE` 环境变量可覆盖 `hmbatch_path`；源目录不可写时不静默改位置，按工具返回的真实路径汇报
 
 ## 方式二：三个 MCP stdio 服务（Agent 原生工具调用）
 
@@ -65,7 +65,7 @@ python -m geom_clean.runner --input "D:\models\housing.hm" --json   # 机器可�
 - 启动必须提供 `--caller-id`（或 `GEOM_CLEAN_CALLER_ID`）和 `--workspace-root`（或 `GEOM_CLEAN_WORKSPACE`），缺失即拒绝启动（fail closed）
 - 每次操作的 `input_path`/`output_path` 必须位于该调用者工作区内：绝对路径逃逸、`..`、符号链接一律拒绝；`output_path` 必须不存在，且不得覆盖已检查的输入
 - 每次操作（含被拒尝试）在调用者工作区 `audit/operations.jsonl` 追加有界记录：调用者、操作、工作区相对路径、模型 SHA-256、耗时、状态（仅限本次执行期间）
-- 默认模式下 Runner 结束时删除工作区内的审计和全部中间文件，只保留最终 `<stem>.hm`；`--in-place-hm` 失败/取消时删除全部生成文件并保留原输入。本地单人 CLI 使用固定本地身份（`local-runner`/`local-client`）
+- 默认模式下 Runner 结束时删除 runtime 临时工作区内的审计和全部中间文件，只在输入目录或指定输出目录保留一个直接输出的 HM；`--in-place-hm` 失败/取消时删除全部生成文件并保留原输入。本地单人 CLI 使用固定本地身份（`local-runner`/`local-client`）
 - 这是**应用层路径白名单，不是操作系统沙箱**；多租户隔离需要独立进程/账户边界，不在本项目范围
 
 ## 并发模型
@@ -81,7 +81,7 @@ python -m geom_clean.runner --input "D:\models\housing.hm" --json   # 机器可�
 | 配置文件本身 | `--config` > 上述默认合并 |
 | 项目根 | `GEOM_CLEAN_ROOT` > 安装位置 |
 
-名称规则、策略轮次（默认最多 3 轮）、导入参数等见 `config/config.example.yaml` 与 `integrations/hermes/skill/SKILL.md`。
+名称规则、策略轮次（默认最多 3 轮）、导入参数等见 `config/config.example.yaml` 与 `integrations/hermes/skill/SKILL.md`。默认先启用 `prefix` 族前缀规则，再启用 `alpha_suffix` 字母基名规则：字母基名相同、仅后缀数字段不同时归为同一类；`prefix` 的 `base` 捕获值原样作为目标名，包括尾部下划线。
 
 ## 能力边界（接入方须知情）
 
@@ -96,6 +96,6 @@ python -m geom_clean.runner --input "D:\models\housing.hm" --json   # 机器可�
 ## 测试与冒烟
 
 ```powershell
-python -B -m unittest discover -s tests -v     # 120 项，不启动 HyperMesh、不联网
+python -B -m unittest discover -s tests -v     # 137 项，不启动 HyperMesh、不联网
 python tests\smoke_handshake.py                # 真实 MCP 进程 initialize 握手
 ```

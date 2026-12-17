@@ -1,7 +1,7 @@
 id = "stiffness-post"
 version = "0.1.0"
 type = "project"
-description = "Inspect confirmed N/mm/ms ODB stiffness data and reports."
+description = "Inspect confirmed N/mm/ms ODB data; deliver only PPT, Excel/CSV and AVI, then clean task intermediates."
 
 [capabilities]
 provides = ["post.stiffness"]

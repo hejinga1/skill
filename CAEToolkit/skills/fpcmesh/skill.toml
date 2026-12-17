@@ -1,0 +1,11 @@
+id = "fpcmesh"
+version = "0.1.0"
+type = "project"
+description = "Mesh FPC thin-wall components into Hex8 elements from an HM input."
+
+[capabilities]
+provides = ["mesh.fpc"]
+requires = []
+
+[compatibility]
+agents = ["multica", "generic"]

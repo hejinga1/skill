@@ -103,14 +103,20 @@ def fingerprint(plan):
                                      separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
-def make_plan(input_path, output_path, pcb_component_name, chips=None, stage="all", parameters=None,
+def make_plan(input_path, output_path, pcb_component_name="", chips=None, stage="all", parameters=None,
               line_ids=None, reuse_chip_mesh=False, replace_pcb_mesh=False, pad_component_names=None, allow_face_pending=False):
     from .runtime import code_digest
-    source, output = Path(input_path).expanduser().resolve(strict=True), Path(output_path).expanduser().resolve()
+    source = Path(input_path).expanduser().resolve(strict=True)
     if not source.is_file() or source.suffix.lower() != ".hm" or not source.stat().st_size:
-        raise MeshError("input_path must be a nonempty HM file")
-    if output == source or output.suffix.lower() != ".hm" or output.exists() or output.is_symlink():
-        raise MeshError("output_path must be a new HM file distinct from the input")
+        raise MeshError("input_path must be a nonempty .hm file")
+    if output_path is None:
+        raise MeshError("output_path is required")
+    requested = Path(output_path).expanduser()
+    output = requested.resolve()
+    if output == source:
+        raise MeshError("output_path must be different from input_path")
+    if requested.is_symlink() or output.suffix.lower() != ".hm" or output.exists() or output.is_symlink():
+        raise MeshError("output_path must be a new .hm file; existing outputs and symlinks are refused")
     if not output.parent.is_dir():
         raise MeshError("output parent directory must exist")
     if stage not in STAGES:
@@ -138,7 +144,7 @@ def make_plan(input_path, output_path, pcb_component_name, chips=None, stage="al
     if board in [r["component_name"] for r in rows] or board.startswith("__PCBMesh_"):
         raise MeshError("PCB and chip targets must be distinct and must not use scratch names")
     values = globals()["parameters"](parameters)
-    plan = {"input_path": str(source), "output_path": str(output), "pcb_component_name": board,
+    plan = {"input_path": str(source), "output_path": str(output), "input_format": ".hm", "pcb_component_name": board,
             "chips": rows, "line_ids": lines, "stage": stage, "parameters": values,
             "reuse_chip_mesh": reuse_chip_mesh, "replace_pcb_mesh": replace_pcb_mesh,
             "pad_component_names": pad_sources, "allow_face_pending": allow_face_pending,

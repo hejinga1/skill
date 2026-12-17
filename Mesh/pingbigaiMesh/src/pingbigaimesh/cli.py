@@ -45,7 +45,7 @@ def main(argv=None):
     p.add_argument("--side", choices=("FRONT", "BACK"), default="FRONT")
     p.add_argument("--stage", choices=STAGES, default="auto")
     p.add_argument("--replace-solder", action="store_true")
-    p.add_argument("--allow-surface-pending", action="store_true", help="Publish a diagnostic surface HM when source quality fails")
+    p.add_argument("--allow-surface-pending", action="store_true", help="Record surface_pending without publishing a diagnostic HM; return fallback HM")
     p.add_argument("--parameters", default="{}")
     p.add_argument("--save-plan")
     p = sub.add_parser("run")
@@ -78,8 +78,8 @@ def main(argv=None):
                 if args.json_file:
                     values = read_json(args.json_file)
                 else:
-                    if not all((args.input, args.output)):
-                        parser.error("plan requires --input and --output, or --json-file")
+                    if not args.input:
+                        parser.error("plan requires --input, or --json-file")
                     values = {"input_path": args.input, "output_path": args.output,
                               "component_names": [x.strip() for x in args.components.split(",") if x.strip()],
                               "solid_ids": [int(x) for x in args.solids.split(",") if x.strip()], "stage": args.stage,

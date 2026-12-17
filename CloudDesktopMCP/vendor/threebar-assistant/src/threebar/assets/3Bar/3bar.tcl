@@ -1337,7 +1337,11 @@ proc ::ThreeRodBend::ExportAutomaticCases {calculateTime massScale} {
 	}
 	set fileDir [file dirname $saveInfo]
 	set fileBase [file rootname [file tail $saveInfo]]
-	set outputDir [file join $fileDir "3bar" $fileBase]
+	if {[info exists ::env(THREEBAR_INP_EXPORT_DIR)] && $::env(THREEBAR_INP_EXPORT_DIR) ne ""} {
+		set outputDir [file normalize $::env(THREEBAR_INP_EXPORT_DIR)]
+	} else {
+		set outputDir [file join $fileDir "3bar" $fileBase]
+	}
 	if {![file isdirectory $outputDir]} {
 		file mkdir $outputDir
 	}

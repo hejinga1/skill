@@ -8,7 +8,7 @@
 - 来源SHA-256：`4d2c29e2a9ac27bf52551d53bcfb740e65c4adc2a990d31a1d899355a104464c`。用于追溯，不作为所有项目必须匹配的标准版本。
 - 实际依据：用户需求、模型现状、所选工具契约、确认后的任务计划和约定的工程验收。
 - 参考路线：复用跌落HM → 中框/材料/连接处理 → 三点弯工况 → Explicit求解 → 刚度提取。已有INP/ODB或CAD输入可按任务范围调整路线，不机械串联全部六个项目。
-- 当前核对代码：ThreeBar0.3.3（INP参数验收/频率可配置修订）、HPCBridge0.1.1、StiffnessPost0.1.2；HM库存/持久任务层仍未实现。
+- 当前核对代码：ThreeBar0.3.9（STEP外部网格门控/INP参数验收/频率可配置）、HPCBridge0.2.1、StiffnessPost0.1.2；HM库存/持久任务层仍未实现。
 - 已学习14份实际三杆弯INP的关键字，结论见[INP_REFERENCE_STUDY.md](INP_REFERENCE_STUDY.md)；原模型未修改、未作为CI夹具或通用模板。
 
 ## 2. 参考建议与实际策略

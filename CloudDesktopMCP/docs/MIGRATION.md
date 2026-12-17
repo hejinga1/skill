@@ -1,5 +1,11 @@
 # 迁移与云桌面部署
 
+## 安装形态：源码 ZIP 与 wheel
+
+完整云桌面后端只从**源码 ZIP**交付：其中包含 `vendor/threebar-assistant`、Tcl 与材料资源，serve/worker/完整桥接必须通过 `scripts/bootstrap.py` 启动。
+
+`pip install .` 生成的 wheel **仅含 `cloud_sim`，不含 vendor ThreeBar 或 Tcl 资源**，只适用于另行安装 ThreeBar 0.3.9 后的 MCP 客户端（`cloud_sim.client`）。wheel 不是完整云桌面后端，不能用它替代源码 ZIP 后直接运行 serve/worker。现有 `cloud-simulation` 与 `cloud-simulation-mcp` 脚本入口保留；完整部署仍统一使用 `python scripts/bootstrap.py ...`。
+
 ## 可迁移内容
 
 整个 CloudDesktopMCP 目录包含 Python源代码、skill、MCP入口、云桌面入口、配置模板、测试和三杆弯Tcl/材料资源。不需要从原本机 `D:/skill/ThreeBar` 读取任何文件，启动器按自身目录定位 vendor。

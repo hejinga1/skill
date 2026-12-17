@@ -20,7 +20,7 @@ from pingbigaimesh.api import API
 from pingbigaimesh.runtime import RESOURCES
 api=API(sys.argv[2])
 assert len(api.tools())==11 and api.call('pingbigaimesh_runtime_info')['success']
-assert all((RESOURCES/name).is_file() for name in ('common.tcl','driver.tcl','mixed_core.tcl','provenance.json'))
+assert all((RESOURCES/name).is_file() for name in ('common.tcl','driver.tcl','mixed_core.tcl','model_transaction.tcl','provenance.json','source_contract.json','source/SolidMixedMesh.tcl'))
 assert not Path(sys.argv[2],'.runtime').exists()
 print(json.dumps({'tools':11,'harness_independent':True,'native_execution':False}))
 '''

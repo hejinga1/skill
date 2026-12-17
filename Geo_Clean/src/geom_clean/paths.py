@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
+import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -17,12 +18,14 @@ def fingerprint(path: str | Path) -> str:
     return digest.hexdigest()
 
 
-def atomic_copy(source: Path, destination: Path) -> None:
+def atomic_copy(source: Path, destination: Path, overwrite: bool = True) -> None:
     if destination.is_symlink():
         raise ValueError(f"Output must not be a symbolic link: {destination}")
     destination.parent.mkdir(parents=True, exist_ok=True)
     if source.resolve() == destination.resolve():
         return
+    if not overwrite and (destination.exists() or destination.is_symlink()):
+        raise FileExistsError(destination)
     import uuid
     temporary = destination.parent / (".geom-clean-" + uuid.uuid4().hex + ".tmp")
     try:
@@ -30,7 +33,13 @@ def atomic_copy(source: Path, destination: Path) -> None:
             shutil.copyfileobj(src, dst)
             dst.flush()
             os.fsync(dst.fileno())
-        os.replace(temporary, destination)
+        if overwrite:
+            os.replace(temporary, destination)
+        else:
+            # A hard link publishes the completed file atomically and fails if
+            # another process created the destination first.
+            os.link(temporary, destination)
+            temporary.unlink()
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -40,16 +49,28 @@ class WorkContext:
     source: Path
     work_dir: Path
     final_path: Path
+    output_path: Path
     source_sha256: str
     current: Path | None = None
     owned: set[Path] = field(default_factory=set)
     preserved: set[Path] = field(default_factory=set)
     in_place_hm: bool = False
     in_place_committed: bool = False
+    published: bool = False
+
+    @staticmethod
+    def _available_output_path(source: Path, parent: Path) -> Path:
+        index = 1 if source.suffix.lower() == ".hm" else 0
+        while True:
+            name = f"{source.stem}-{index:02d}.hm" if index else f"{source.stem}.hm"
+            candidate = parent / name
+            if not candidate.exists() and not candidate.is_symlink():
+                return candidate
+            index += 1
 
     @classmethod
     def create(cls, raw: str | Path, now: datetime | None = None, output_root: str | Path | None = None,
-               in_place_hm: bool = False) -> "WorkContext":
+               in_place_hm: bool = False, work_root: str | Path | None = None) -> "WorkContext":
         raw_path = Path(raw).expanduser()
         if in_place_hm and raw_path.is_symlink():
             raise ValueError("In-place mode does not accept a symbolic link input")
@@ -62,20 +83,14 @@ class WorkContext:
             raise ValueError("In-place mode cannot be combined with an alternate output root")
         sha = fingerprint(source)
         parent = Path(output_root).expanduser().resolve() if output_root else source.parent
-        if output_root:
-            parent.mkdir(parents=True, exist_ok=True)
         if not parent.is_dir():
-            raise ValueError("Output root must be a directory")
-        stem = source.stem + "_" + (now or datetime.now()).strftime("%m%d_%H%M")
-        counter = 0
-        while True:
-            folder = parent / (stem if not counter else f"{stem}_{counter:02d}")
-            try:
-                folder.mkdir()
-                break
-            except FileExistsError:
-                counter += 1
-        return cls(source, folder, folder / (source.stem + ".hm"), sha, in_place_hm=in_place_hm)
+            raise ValueError("Output directory must already exist")
+        output_path = source if in_place_hm else cls._available_output_path(source, parent)
+        temporary_root = Path(work_root).expanduser().resolve() if work_root else Path(tempfile.gettempdir()) / "geom-clean"
+        temporary_root.mkdir(parents=True, exist_ok=True)
+        work_dir = Path(tempfile.mkdtemp(prefix="task_", dir=temporary_root))
+        final_path = work_dir / (source.stem + ".hm")
+        return cls(source, work_dir, final_path, output_path, sha, in_place_hm=in_place_hm)
 
     def path(self, name: str) -> Path:
         path = self.work_dir / name
@@ -108,6 +123,18 @@ class WorkContext:
                 os.replace(self.current, self.final_path)
             self.current = self.final_path
             self.owned.add(self.final_path)
+
+    def publish_default(self) -> Path:
+        """Publish the validated working HM directly to the selected output path."""
+        if self.in_place_hm:
+            raise ValueError("In-place mode uses commit_in_place()")
+        if self.published:
+            return self.output_path
+        if not self.final_path.is_file() or not self.final_path.stat().st_size:
+            raise ValueError("Final model is missing or empty")
+        atomic_copy(self.final_path, self.output_path, overwrite=False)
+        self.published = True
+        return self.output_path
 
     def _remove(self, path: Path, errors: list[str]) -> None:
         try:

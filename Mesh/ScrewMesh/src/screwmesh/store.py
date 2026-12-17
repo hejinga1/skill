@@ -77,6 +77,8 @@ class Store:
                                      (pid, identity, now(), job_id)).rowcount)
 
     def set_owner(self, job_id, pid, identity):
+        if not identity:
+            return
         with self.connection() as conn:
             conn.execute("UPDATE jobs SET owner_pid=?,owner_identity=?,updated=? WHERE id=? AND status='queued' AND owner_pid=0",
                          (pid, identity, now(), job_id))

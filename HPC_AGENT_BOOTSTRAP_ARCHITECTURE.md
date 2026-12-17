@@ -25,15 +25,14 @@ powershell -File scripts/bootstrap.ps1 -Profile full -NonInteractive -Yes
 
 本文档说明 CAE Agent Toolkit 仓库如何让数字员工在只获得仓库地址的情况下，自主完成代码安装、Skill 加载、MCP 注册、Agent 绑定和验证。
 
-当前已实现的范围是 **HPC-only 自主加载**：
+当前已实现 **通用选择性/全量自主加载**：
 
-- 只安装 CAEToolkit 和 HPCBridge。
-- 只构建、导入和绑定 `hpcbridge` Skill。
-- 不安装其它 CAE 项目。
-- 不修改其它 Agent 的 Skill/MCP 绑定。
+- 通过 `-Skill` 或 `-Skills` 只安装选定 Skill 依赖的项目并构建对应 Skill。
+- 通过 `-Profile full` 安装全部已登记项目并构建全部 13 个统一 Skill。
+- 默认生成独立本机配置和 state，不修改仓库模板。
+- 只绑定选定 Skill 到当前 Agent，不修改其它 Agent 的绑定。
+- `scripts/bootstrap_hpc.ps1` 保留为 HPC-only 兼容入口，等价于 `-Skill hpcbridge`。
 - 不自动提交、取消或重提 HPC 作业。
-
-全量 CAE 加载和任意 Skill 的选择性加载可以按同一架构扩展，但当前代码入口只固定加载 HPC。
 
 ## 2. 总要求
 
@@ -45,10 +44,10 @@ powershell -File scripts/bootstrap.ps1 -Profile full -NonInteractive -Yes
 Agent 自行克隆仓库
       ↓
 Agent 自行运行 bootstrap
-      ↓
-自动安装 CAEToolkit + HPCBridge
-      ↓
-自动构建 hpcbridge Skill
+       ↓
+自动安装 CAEToolkit + 选定项目（或全量项目）
+       ↓
+自动构建选定 Skill（或全部 13 个统一 Skill）
       ↓
 自动生成私有配置和 state
       ↓
@@ -70,9 +69,11 @@ Agent 汇报加载结果
 ├── CAEToolkit                统一 CLI、能力发现、Skill 构建、MCP
 ├── HPC/HPCBridge             HPC 提交、监控、恢复、结果诊断
 ├── 其它 CAE 项目             独立能力，按需安装
-├── scripts/bootstrap_hpc.ps1 HPC-only Agent 入口
+├── scripts/bootstrap.ps1     通用选择性/全量 Agent 入口
+├── scripts/bootstrap_hpc.ps1 HPC-only 兼容入口
 ├── AGENTS.md                 Agent 操作规则
-├── BOOTSTRAP_HPC.md          HPC-only 详细操作说明
+├── BOOTSTRAP.md              通用加载说明
+├── BOOTSTRAP_HPC.md          HPC-only 兼容操作说明
 └── projects.toml             项目清单
 ```
 
@@ -85,17 +86,17 @@ CAEToolkit Skill / MCP
    ↓
 CAEToolkit 统一入口
    ↓
-HPCBridge Python 包
+选定项目 Python 包（HPC-only 时为 HPCBridge）
    ↓
-SSH / Slurm / Abaqus
+对应本机 CAE 软件或 SSH / Slurm
 ```
 
 普通数字员工只依赖 CAEToolkit：
 
 ```text
 cae capabilities
-cae run hpcbridge -- runtime-info
-cae_invoke(project_id="hpcbridge", arguments=[...])
+cae run <project-id> -- runtime-info
+cae_invoke(project_id="<project-id>", arguments=[...])
 ```
 
 HPCBridge 保持为独立 Python 包，CAEToolkit 不复制其提交逻辑。
@@ -126,7 +127,7 @@ CAE-Agent-Toolkit/
 └── RELEASE_CHECKLIST.md
 ```
 
-不能只上传 `CAEToolkit/`，因为项目安装器需要按仓库根目录解析 HPCBridge 等兄弟项目。
+不能只上传 `CAEToolkit/`，因为项目安装器需要按仓库根目录解析 HPCBridge、Mesh 等兄弟项目。
 
 ## 5. 加载模式
 
@@ -136,7 +137,7 @@ CAE-Agent-Toolkit/
 powershell -File scripts/bootstrap.ps1 -Profile full -NonInteractive -Yes
 ```
 
-安装全部七个项目，构建全部八个 Skill。
+安装全部十二个已登记项目，构建全部 13 个统一 Skill。
 
 ### 5.2 HPC-only 模式
 
@@ -163,24 +164,31 @@ powershell -File scripts/bootstrap_hpc.ps1 -NonInteractive -Yes
 
 ```powershell
 powershell -File scripts/bootstrap.ps1 -Skill geom-clean -NonInteractive -Yes
+powershell -File scripts/bootstrap.ps1 -Skills pcbmesh,pingbigaimesh -NonInteractive -Yes
 powershell -File scripts/bootstrap.ps1 -Skills hpcbridge,stiffness-post -NonInteractive -Yes
 powershell -File scripts/bootstrap.ps1 -Profile full -NonInteractive -Yes
 ```
 
 Skill 与项目依赖通过 `projects.toml` 和 Skill manifest 解析，只安装选定 Skill 依赖的项目。
 
-## 6. HPC-only 自主加载流程
+## 6. Agent 自主加载流程
 
 ### 6.1 Agent 收到请求
 
 用户示例：
 
 ```text
-加载这个仓库的 HPC 能力：
+加载这个仓库的 geom-clean 能力：
+https://git.example.com/cae/CAE-Agent-Toolkit.git
+
+加载这个仓库的 pcbmesh 和 pingbigaimesh 能力：
+https://git.example.com/cae/CAE-Agent-Toolkit.git
+
+加载这个仓库的全部 CAE 能力：
 https://git.example.com/cae/CAE-Agent-Toolkit.git
 ```
 
-Agent 读取根目录 `AGENTS.md` 和 `BOOTSTRAP_HPC.md`，自行执行后续步骤。
+Agent 读取根目录 `AGENTS.md`、`BOOTSTRAP.md` 和本文档，自行执行后续步骤；HPC-only 请求同时遵循 `BOOTSTRAP_HPC.md`。
 
 ### 6.2 克隆仓库
 
@@ -192,6 +200,18 @@ git -C <workspace>\.tools\CAE-Agent-Toolkit checkout <tag-or-commit>
 ```
 
 ### 6.3 运行 bootstrap
+
+通用入口：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File `
+  <repo>\scripts\bootstrap.ps1 `
+  -SourceRoot <repo> `
+  -Skill geom-clean `
+  -NonInteractive -Yes
+```
+
+多 Skill 使用 `-Skills <id1,id2>`；全量使用 `-Profile full`。HPC-only 兼容入口保持原行为：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File `
@@ -234,12 +254,14 @@ bootstrap 自动验证：
 ### 7.1 入口文件
 
 ```text
+scripts/bootstrap.ps1
+scripts/bootstrap.py
 scripts/bootstrap_hpc.ps1
 HPC/HPCBridge/scripts/agent_bootstrap_hpc.ps1
 HPC/HPCBridge/scripts/agent_bootstrap_hpc.py
 ```
 
-PowerShell 负责 Windows 参数转发，Python 负责实际安装、配置生成、Skill 构建、MCP 导出和 TeamX 注册。
+通用 PowerShell 入口负责 Windows 参数转发，Python 负责实际安装、配置生成、Skill 构建、MCP 导出和 TeamX 注册；HPC 专用脚本保留为兼容实现。
 
 ### 7.2 Python 环境策略
 
@@ -258,31 +280,33 @@ bootstrap 按以下顺序选择 Python：
    - `-NoDeps`（依赖已满足时）
    - `-ReusePython`（强制复用当前 Python）
 
-### 7.3 仅安装 HPC 依赖
+### 7.3 按选定 Skill 安装依赖
 
-bootstrap 只执行：
+通用 bootstrap 始终安装 CAEToolkit，并只安装选定 Skill 映射到的项目：
+
+```text
+pip install <repo>/CAEToolkit[mcp]
+pip install <repo>/<selected-project>
+```
+
+`-Profile full` 安装 `projects.toml` 中全部已登记项目。HPC-only 兼容模式仍只执行：
 
 ```text
 pip install <repo>/CAEToolkit[mcp]
 pip install <repo>/HPC/HPCBridge
 ```
 
-不会安装：
+此时不会安装 `geom-clean`、`tet-mesh-opt`、`glassmesh`、`threebar`、`stiffness-post`、`hypermesh-expert` 或其它未选定项目。
 
-- `geom-clean`
-- `tet-mesh-opt`
-- `glassmesh`
-- `threebar`
-- `stiffness-post`
-- `hypermesh-expert`
+### 7.4 只构建选定 Skill
 
-### 7.4 仅构建 hpcbridge Skill
-
-bootstrap 调用 CAEToolkit 的 Skill 构建接口，只处理：
+bootstrap 调用 CAEToolkit 的 Skill 构建接口，只处理选定 Skill；HPC-only 示例为：
 
 ```text
 CAEToolkit/skills/hpcbridge
 ```
+
+全量模式构建 `CAEToolkit/skills/` 下全部 13 个统一 Skill。
 
 输出示例：
 
@@ -295,11 +319,18 @@ CAEToolkit/skills/hpcbridge
 ### 8.1 默认生成
 
 ```text
+<InstallRoot>\venv\
+<InstallRoot>\mcp\cae-toolkit.json
+<InstallRoot>\skills\<selected-skill-version>.zip
+<InstallRoot>\bootstrap-receipt.json
+```
+
+HPC-only 或选定 `hpcbridge` 时额外生成：
+
+```text
 <InstallRoot>\config\hpcbridge.toml
 <InstallRoot>\state\hpcbridge\
-<InstallRoot>\mcp\cae-toolkit.json
 <InstallRoot>\skills\hpcbridge-0.2.1.zip
-<InstallRoot>\bootstrap-receipt.json
 ```
 
 ### 8.2 动态 state 路径
@@ -349,13 +380,14 @@ CAEToolkit MCP 提供：
 
 ### 9.1 普通 Agent
 
-只绑定：
+只绑定本次选定的统一 Skill，例如：
 
 ```text
 CAEToolkit/skills/hpcbridge/SKILL.md
+CAEToolkit/skills/pcbmesh/SKILL.md
 ```
 
-该 Skill 通过 CAEToolkit 调用 HPCBridge。
+这些 Skill 通过 CAEToolkit 调用对应项目；HPC-only 兼容模式仍只绑定 `hpcbridge`。
 
 ### 9.2 高级/开发 Agent
 
@@ -425,7 +457,7 @@ Agent ID 解析顺序：
 - 安装的项目
 - 加载的 Skill
 - Skill ZIP 路径
-- HPCBridge 配置路径
+- HPCBridge 配置路径（仅加载 hpcbridge 时）
 - MCP 配置路径
 - TeamX Skill/MCP/Agent ID
 - 验证结果
@@ -467,7 +499,7 @@ Agent 必须遵守：
 bootstrap 重复执行时：
 
 - 不重复创建 venv（除非环境缺失）。
-- 不覆盖已有 HPCBridge 私有配置。
+- 不覆盖已有私有配置（包括 HPCBridge 配置）。
 - Skill 使用 `overwrite` 更新同一 ID。
 - MCP 使用 `update` 更新同一服务。
 - Agent 绑定使用 `add`，不替换其它绑定。
@@ -476,36 +508,31 @@ bootstrap 重复执行时：
 
 ## 14. 当前验证状态
 
-已通过：
+当前通用入口已实现单 Skill、多 Skill 和全量模式；全量清单为 12 个已登记项目、13 个统一 Skill。以下既有测试数量保留为历史记录，待最终同步：
 
 - 通用 bootstrap 单元测试：`7 passed`
 - 单 Skill 实际安装：`geom-clean`
 - 多 Skill 实际安装：`geom-clean + threebar`
-- 全量模式实际安装与 Skill 构建：7 个项目、8 个 Skill
 - HPCBridge：`267 passed, 1 skipped`
 - CAEToolkit：`23 passed`
-- HPC-only 独立安装
-- 仅安装 CAEToolkit + HPCBridge
-- 仅构建 `hpcbridge` Skill
+- HPC-only 独立安装：仅安装 CAEToolkit + HPCBridge，仅构建 `hpcbridge` Skill
 - TeamX Skill/MCP 自动绑定
-- 当前 HPC Agent 仅绑定 `hpcbridge` 包装 Skill 和 `cae-toolkit` MCP
-- 其它 CAE 项目均未安装
+- 当前 HPC Agent 仅绑定 `hpcbridge` 包装 Skill 和 `cae-toolkit` MCP；该 HPC-only 环境未安装其它 CAE 项目
 - wheel/sdist 包含 bootstrap 脚本和文档
 - `cae capabilities` 中 `hpcbridge.available=true`
 - `cae run hpcbridge -- runtime-info` 正常返回
 
-未执行：
+未执行或不在本轮声明范围：
 
-- 自动提交 HPC 作业
-- 自动取消或重提作业
-- 其它 CAE 项目的全量加载
-- 任意 Skill 的选择性加载扩展
+- 自动提交、取消或重提 HPC 作业
+- 所有项目的生产模型验收
+- 每个目标机器上的全量安装复验
 
-## 15. 后续扩展
+## 15. 当前加载能力与可选边界
 
-### 15.1 任意 Skill 选择
+### 15.1 选择性加载（已实现）
 
-在根 bootstrap 增加：
+根 bootstrap 支持：
 
 ```text
 -Skill <skill-id>
@@ -513,15 +540,15 @@ bootstrap 重复执行时：
 -Profile full
 ```
 
-通过 `projects.toml` 和 Skill manifest 自动解析项目依赖。
+通过 `projects.toml` 和 Skill manifest 自动解析项目依赖，只安装选定项目并构建选定 Skill。
 
-### 15.2 全量 CAE 加载
+### 15.2 全量 CAE 加载（已实现）
 
-按 `projects.toml` 安装全部项目，构建全部 Skill，并注册统一 CAEToolkit MCP。
+按 `projects.toml` 安装全部 12 个已登记项目，构建全部 13 个统一 Skill，并注册统一 CAEToolkit MCP。
 
-### 15.3 中央仓库分发
+### 15.3 HPC-only 兼容（保留）
 
-使用固定 Release Tag、SHA-256 清单和可选签名，禁止直接执行未固定的远程脚本。
+`scripts/bootstrap_hpc.ps1` 与 `-Profile hpc` 继续只安装 CAEToolkit + HPCBridge、只构建并绑定 `hpcbridge`；旧直连模式迁移开关继续仅作用于 HPC 绑定。
 
 ### 15.4 Geo_Clean 可选能力边界
 
@@ -533,7 +560,7 @@ Geo_Clean 的能力边界：
 - **不负责生产网格**：不划分面网格或体网格，不生成网格交付成果，不提交求解。已有网格仅随组件迁移并保留引用。
 - **允许检查性网格操作**：必要时可用 HyperMesh 原始命令创建临时网格，仅用于验证实体是否正确、面是否封闭；不得写入最终交付 HM，不得改变最终几何/网格统计，并在验收后清理。
 - **不负责软件许可证等其它任务**：不申请、配置、释放或调度 HyperMesh/SimLab/Abaqus 等许可证，不处理 HPC、后处理或本技能范围之外的 CAE 工作。
-- **默认另存模式**：接收到 `.stp/.step/.hm` 后先另存工作 HM，几何修复和验收均在副本上进行；默认只保留最终工作 HM。
+- **默认直接输出模式**：接收到 `.stp/.step/.hm` 后先在 runtime/系统临时目录的工作副本上完成修复和验收，通过后在输入目录直接输出一个 HM，不创建时间戳任务文件夹；`.stp/.step` 为 `<stem>.hm`，`.hm` 为 `<stem>-01.hm`，重名递增。`--output-dir` 必须是已存在目录并直接接收文件。
 - **显式原地模式**：只有明确要求修改传入 HM 时才使用 `--in-place-hm`；仅接受 `.hm`，不能与 `--output-dir` 同用。全部验收通过后才原子替换原文件，失败或取消保持原文件字节不变。
 - **自动修复**：检测到可修复的缺口或游离面后按现有策略自动处理并复检，不增加额外的人工确认门禁；无法可靠修复的问题保留并列入最终报告。
 - **执行顺序**：几何修复 → 修复后成体 → 组件归并 → 合并后扫描 → 最终重载验收。合并后不再自动补面或成体，遗留缺陷由最终验收报告。
@@ -542,23 +569,14 @@ HPC-only bootstrap 不应因为本文档提到 `geom-clean` 而安装或绑定�
 
 ## 16. Agent 快速操作卡
 
-当用户要求“加载这个仓库的 HPC 能力”时：
+当用户要求加载本仓库能力时：
 
-1. 阅读 `AGENTS.md`、`BOOTSTRAP_HPC.md` 和本文档。
+1. 阅读 `AGENTS.md`、`BOOTSTRAP.md` 和本文档；HPC-only 请求同时读取 `BOOTSTRAP_HPC.md`。
 2. 克隆仓库指定 Tag/Commit。
-3. 运行：
-   ```powershell
-   powershell -File scripts/bootstrap_hpc.ps1 -NonInteractive -Yes
-   ```
-4. 需要 TeamX 绑定时追加：
-   ```powershell
-   -RegisterTeamX -AgentId <current-agent-id>
-   ```
-5. 旧直连模式迁移追加：
-   ```powershell
-   -ReplaceLegacyDirectHpc
-   ```
+3. 单个 Skill 运行 `scripts/bootstrap.ps1 -Skill <id>`，多个运行 `-Skills <id1,id2>`，全量运行 `-Profile full`，并追加 `-NonInteractive -Yes`。
+4. HPC-only 请求可继续运行 `scripts/bootstrap_hpc.ps1 -NonInteractive -Yes`。
+5. 需要 TeamX 绑定时追加 `-RegisterTeamX`，由当前 Agent 身份自动解析；旧直连 HPC 模式迁移才追加 `-ReplaceLegacyDirectHpc`。
 6. 读取 `bootstrap-receipt.json`。
-7. 验证 `cae capabilities` 和 `cae run hpcbridge -- runtime-info`。
+7. 验证 `cae capabilities` 中选定项目可用，并运行对应的 `runtime-info`。
 8. 向用户汇报加载的 Skill、项目、MCP 和验证结果。
 9. 不自动提交任何 HPC 作业。

@@ -15,6 +15,11 @@ PROJECTS = {
     "Geo_Clean": SOURCE_ROOT / "Geo_Clean",
     "Mesh/TetMesh": SOURCE_ROOT / "Mesh/TetMesh",
     "Mesh/GlassMesh": SOURCE_ROOT / "Mesh/GlassMesh",
+    "Mesh/pingbigaiMesh": SOURCE_ROOT / "Mesh/pingbigaiMesh",
+    "Mesh/EnvelopeMesh": SOURCE_ROOT / "Mesh/EnvelopeMesh",
+    "Mesh/ScrewMesh": SOURCE_ROOT / "Mesh/ScrewMesh",
+    "Mesh/PCBMesh": SOURCE_ROOT / "Mesh/PCBMesh",
+    "Mesh/FPCMesh": SOURCE_ROOT / "Mesh/FPCMesh",
     "CreateModel/ThreeBar": SOURCE_ROOT / "CreateModel/ThreeBar",
     "HPC/HPCBridge": SOURCE_ROOT / "HPC/HPCBridge",
     "PostProcess/StiffnessPost": SOURCE_ROOT / "PostProcess/StiffnessPost",
@@ -22,11 +27,21 @@ PROJECTS = {
 }
 EXCLUDED_DIRS = {
     ".git", ".venv", "venv", "env", "__pycache__", ".pytest_cache", ".mypy_cache",
-    ".ruff_cache", "build", "dist", ".tmp", ".runtime", "state", "private",
+    ".ruff_cache", "build", "dist", ".tmp", ".runtime", "runtime", "state", "private",
     "pytest-of-g-zhangyangyang", "node_modules",
 }
-EXCLUDED_FILES = {".DS_Store", "Thumbs.db"}
-EXCLUDED_SUFFIXES = {".pyc", ".pyo", ".rar", ".log"}
+EXCLUDED_FILES = {
+    ".DS_Store", "Thumbs.db", "local.toml", "local.yaml", "id_rsa", "id_ed25519",
+    "credentials.db", "mcp.connection.json",
+}
+EXCLUDED_SUFFIXES = {".pyc", ".pyo", ".rar", ".log", ".key", ".db", ".sqlite3"}
+
+
+def _private_relative_path(relative: Path) -> bool:
+    name = relative.name.lower()
+    return (name.startswith((".env", "config.local."))
+            or name in EXCLUDED_FILES
+            or relative.suffix.lower() in EXCLUDED_SUFFIXES)
 
 
 def copy_source(source: Path, destination: Path) -> int:
@@ -39,7 +54,7 @@ def copy_source(source: Path, destination: Path) -> int:
             raise ValueError(f"Symlinks are not allowed in release sources: {path}")
         if path.is_dir():
             continue
-        if path.name in EXCLUDED_FILES or path.suffix.lower() in EXCLUDED_SUFFIXES:
+        if _private_relative_path(relative):
             continue
         target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -72,8 +87,17 @@ def build(output: Path) -> Path:
             if not (source / "pyproject.toml").is_file():
                 raise FileNotFoundError(source)
             count += copy_source(source, staging / relative)
-        for name in ("README.md", "projects.toml", "HANDOFF.md", "RELEASE_CHECKLIST.md"):
-            shutil.copy2(SOURCE_ROOT / name, staging / name)
+        entry_points = (
+            "README.md", "projects.toml", "HANDOFF.md", "RELEASE_CHECKLIST.md",
+            "BOOTSTRAP.md", "BOOTSTRAP_HPC.md", "HPC_AGENT_BOOTSTRAP_ARCHITECTURE.md",
+            "scripts/bootstrap.py", "scripts/bootstrap.ps1", "scripts/bootstrap_hpc.ps1",
+            "AGENTS.md",
+        )
+        for name in entry_points:
+            source = SOURCE_ROOT / name
+            target = staging / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
         skill_output = staging / "CAEToolkit/dist/skills"
         skill_output.mkdir(parents=True)
         skill_archives = []

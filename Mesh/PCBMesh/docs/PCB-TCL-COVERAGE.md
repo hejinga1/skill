@@ -13,7 +13,7 @@ The source baseline is `PluginResourcePack/mesh/PCB.tcl`. `scripts/audit-upstrea
 | PreparePCBMeshWork | split or automatic board preparation in a named CAD copy |
 | MeshPCBFace, MeshPCBVolume, ContinuePCBMesh | surface/volume or board/all, with independent reload |
 | ReplacePCBElements, FinalizePCBMesh | replace_pcb_mesh; retain PCB/film collector IDs and update named COAT/MO IDs |
-| DeleteChipMesh(es) | All <base>-SOLDER-R-* materials plus body/film cells; retain collectors and geometry |
+| DeleteChipMesh(es) | Body/film and all <base>-SOLDER-R-* cells; related COAT/F0-HIS/MO sets and contact surfaces; retain collectors, properties and geometry |
 | DeleteSelectedLines / silk selection | Explicit line_ids, restricted to free curves so unrelated CAD is retained |
 | Savehm, GUI message/selection widgets | New explicit output HM, persistent job progress/logs, portable transports |
 

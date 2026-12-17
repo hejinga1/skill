@@ -13,6 +13,10 @@ def organize_plan(components: list[dict], rules: list[dict] | None = None,
     With ``require_assembly`` (default), only names sharing the same complete
     Assembly scope may merge. With it disabled, names alone decide the group;
     actual Assembly memberships are still reported for the merged plan.
+    ``prefix`` rules group by the captured family base before suffix rules and
+    preserve that base exactly, including trailing separators. ``alpha_suffix``
+    rules group names that share the same leading letter base and differ only
+    in trailing numeric segments.
     """
     by_name = {}
     for component in components:

@@ -247,6 +247,7 @@ proc ::TetMeshOpt::Main {} {
         generation_status [String $generation] optimization_status [String $optimization] \
         quality_passed [expr {$qualityPassed ? "true" : "false"}] quality_checked [expr {$action in {generate optimize check validate} && ![Get skip_quality 0] ? "true" : "false"}] \
         preservation_passed [expr {$preserved ? "true" : "false"}] \
+        reload_passed [expr {$action eq "validate" && !$code && $preserved ? "true" : "false"}] \
         saved [expr {$saved ? "true" : "false"}] selected_components [Numbers $selected] effective_components [Numbers $effective] \
         candidate_ids [Numbers $::TetMeshOpt::CandidateIds] components $components quality [Array $qualityRows] \
         solids [SolidsJson] optimization [OptimizationJson] summary [String $summary] \

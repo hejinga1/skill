@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "cloud-desktop-simulation-mcp"
 version = "0.1.0"
-description = "Human-approved remote HyperMesh three-bar operations for TeamX agents"
+description = "MCP client for human-approved remote HyperMesh operations; full serve/worker requires the source ZIP and scripts/bootstrap.py"
 requires-python = ">=3.11"
 dependencies = []
 

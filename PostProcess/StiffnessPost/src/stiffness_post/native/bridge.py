@@ -3,15 +3,47 @@
 from __future__ import unicode_literals
 import io
 import json
+import math
 import os
 import re
 import runpy
 import sys
 import traceback
 
+_DIAGNOSTICS = runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'diagnostics.py'),
+                             run_name='stiffness_diagnostics')
 
 def load_legacy():
     return runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'legacy_post.py'), run_name='stiffness_legacy')
+
+
+def install_safe_curve_export(legacy, native_directory):
+    """Keep entity names out of filenames without modifying the source algorithm."""
+    function = legacy.get('stiffness_post', legacy['export_curve_excel'])
+    namespace = getattr(function, '__globals__', getattr(function, 'func_globals', None))
+    root = os.path.normcase(os.path.realpath(os.path.abspath(native_directory)))
+    if namespace.get('_stiffness_curve_root') is not None:
+        if namespace['_stiffness_curve_root'] != root:
+            raise ValueError('Curve exporter is already bound to a different task')
+        return
+    original_export = namespace['export_curve_excel']
+    original_write = namespace['_write_curve_xlsx']
+    prefix = b'stiffness' if isinstance(root, bytes) else 'stiffness'
+    filename = b'stiffness_FU_curve.xlsx' if isinstance(root, bytes) else 'stiffness_FU_curve.xlsx'
+    expected = os.path.normcase(os.path.join(root, filename))
+    def scoped_write(path, *args):
+        suffix = b'.tmp' if isinstance(path, bytes) else '.tmp'
+        if os.path.normcase(os.path.abspath(path)) != expected:
+            raise ValueError('Curve export is outside the registered task artifact')
+        for candidate in (path, path + suffix):
+            if os.path.normcase(os.path.realpath(candidate)) != os.path.normcase(os.path.abspath(candidate)):
+                raise ValueError('Curve export target or temporary file is a link')
+        return original_write(path, *args)
+    def scoped_export(name, outpath, calculated, force_output='RF3'):
+        if os.path.normcase(os.path.realpath(os.path.abspath(outpath))) != root:
+            raise ValueError('Curve export directory differs from the registered task')
+        return original_export(prefix, root, calculated, force_output)
+    namespace.update(export_curve_excel=scoped_export, _write_curve_xlsx=scoped_write, _stiffness_curve_root=root)
 
 
 def sets_inventory(odb, legacy):
@@ -28,6 +60,7 @@ def sets_inventory(odb, legacy):
 
 
 def inspect(odb, params, legacy):
+    validation = _DIAGNOSTICS['inspect_odb_diagnostics'](odb)
     sets = sets_inventory(odb, legacy)
     steps = []
     for name in list(odb.steps.keys()):
@@ -57,8 +90,13 @@ def inspect(odb, params, legacy):
                     'force_region': selected['force_region_key'], 'displacement_region': selected['displacement_region_key']}
     except Exception as exc:
         error = str(exc)
-    return {'sets': sets, 'steps': steps, 'selection_status': 'ready' if proposed else 'requires_selection',
-            'proposed_selection': proposed, 'selection_error': error, 'units_assumed': {'force': 'N', 'length': 'mm', 'time': 'ms'}}
+    if validation['status'] != 'passed':
+        proposed = None
+        error = '; '.join(validation['reasons'])
+    return {'sets': sets, 'steps': steps,
+            'selection_status': ('ready' if proposed else 'requires_selection') if validation['status'] == 'passed' else 'blocked',
+            'proposed_selection': proposed, 'selection_error': error, 'result_validation': validation,
+            'units_assumed': {'force': 'N', 'length': 'mm', 'time': 'ms'}}
 
 
 def history_node_identity(region_key, region):
@@ -129,8 +167,44 @@ def exact_selection(odb, selection, legacy):
             'u3_range': legacy['_output_value_range'](displacement.historyOutputs[u3])}
 
 
+def require_finite_history(data):
+    for item in data:
+        if len(item) >= 2:
+            values = (float(item[0]), float(item[1]))
+            if not all(math.isfinite(value) for value in values):
+                raise _DIAGNOSTICS['ODBValidationError']('History time and force values must be finite (non-finite time/force)')
+
+
+def require_finite_result(value):
+    summary = value.get('summary')
+    if not isinstance(summary, dict):
+        raise _DIAGNOSTICS['ODBValidationError']('Native result summary must be an object')
+    optional_peaks = ('cracking_limit_force_n', 'cracking_peak_time', 'cracking_peak_displacement_mm')
+    for key in optional_peaks:
+        number = summary.get(key)
+        if number is not None and (type(number) not in (int, float) or not math.isfinite(number)):
+            raise _DIAGNOSTICS['ODBValidationError']('Native peak value must be finite or None: ' + key)
+    for key in ('cutoff_frequency_hz', 'intercept'):
+        number = summary.get(key, 0)
+        if type(number) not in (int, float) or not math.isfinite(number):
+            raise _DIAGNOSTICS['ODBValidationError']('Native numerical value must be finite: ' + key)
+    history = value.get('history_data')
+    if not isinstance(history, (list, tuple)) or not history:
+        raise _DIAGNOSTICS['ODBValidationError']('Native result history is incomplete')
+    for row in history:
+        if (not isinstance(row, (list, tuple)) or len(row) != 5
+                or any(type(number) not in (int, float) or not math.isfinite(number) for number in row[:4])):
+            raise _DIAGNOSTICS['ODBValidationError']('Native history values must be finite')
+
+
 def write(path, value):
-    text = json.dumps(value, ensure_ascii=False, default=lambda item: float(item) if hasattr(item, '__float__') else str(item))
+    if value.get('success') is not True or 'inspection' in value:
+        text = json.dumps(value, ensure_ascii=False, allow_nan=False,
+                          default=lambda item: float(item) if hasattr(item, '__float__') else str(item))
+    else:
+        require_finite_result(value)
+        text = json.dumps(value, ensure_ascii=False, allow_nan=False,
+                          default=lambda item: float(item) if hasattr(item, '__float__') else str(item))
     if not isinstance(text, type(u'')):
         text = text.decode('utf-8')
     with io.open(path, 'w', encoding='utf-8') as stream:
@@ -159,7 +233,19 @@ def main():
                 odb.close()
         else:
             selection = request['selection']
-            g['_select_history_outputs'] = lambda odb, *unused: exact_selection(odb, selection, legacy)
+            validation = {}
+            def checked_selection(odb, *unused):
+                checked = _DIAGNOSTICS['inspect_odb_diagnostics'](odb)
+                _DIAGNOSTICS['require_odb_validation'](checked)
+                validation.update(checked)
+                for output_key in ('RF3', 'CF3', 'U3'):
+                    for region_key, region in odb.steps[selection['step_name']].historyRegions.items():
+                        output = legacy['_history_output_key'](region.historyOutputs, output_key)
+                        if output is not None:
+                            require_finite_history(region.historyOutputs[output].data)
+                install_safe_curve_export(legacy, legacy['_abaqus_text'](request['output_dir']))
+                return exact_selection(odb, selection, legacy)
+            g['_select_history_outputs'] = checked_selection
             peak_function = legacy['_initial_linear_peak']
             peak_code = getattr(peak_function, '__code__', getattr(peak_function, 'func_code', None))
             source = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'legacy_post.py')
@@ -167,6 +253,7 @@ def main():
                 fallback_lines = set(index + 1 for index, line in enumerate(stream) if line.strip() == 'return series[fallback_index]')
             trace = {'fallback': None}
             def tracked_peak(data):
+                require_finite_history(data)
                 previous = sys.getprofile()
                 def profiler(frame, event, value):
                     if frame.f_code is peak_code and event == 'return':
@@ -183,7 +270,9 @@ def main():
             def tagged_writer(destination, value):
                 value = dict(value)
                 value.update(job_id=request['job_id'], input_sha256=request['input_sha256'], algorithm_sha256=request['algorithm_sha256'])
+                value['odb_validation'] = dict(validation)
                 value['summary']['peak_is_fallback'] = trace['fallback']
+                require_finite_result(value)
                 original_writer(destination, value)
             g['_write_result_json'] = tagged_writer
             value = legacy['stiffness_post'](legacy['_abaqus_text'](request['input_path']), legacy['_abaqus_text'](request['output_dir']),
@@ -192,9 +281,11 @@ def main():
                 params['fit_start_force_n'], params['fit_end_force_n'], legacy['_abaqus_text'](request['numeric_path']))
             value['summary']['peak_is_fallback'] = trace['fallback']
             result.update(value)
+            result['odb_validation'] = dict(validation)
             result['success'] = True
     except Exception as exc:
         result['error'] = str(exc)
+        result['error_code'] = getattr(exc, 'code', 'NATIVE_FAILED')
         result['traceback'] = traceback.format_exc()
     write(request['result_path'], result)
 

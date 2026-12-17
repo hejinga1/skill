@@ -6,14 +6,15 @@
 
 ## 算法与边界
 
-保留 `envelope.tcl` 的无 UI 算法：按组件或实体的包围盒，沿最短边切 `min_layers` 片，逐片 `*solidblock` + `solidmap` 生成六面体，`*equivalence` 缝合后移入目标组件并删除临时组件。原文件摘要与抽取说明见 `src/envelopemesh/native/provenance.json`。
+保留原 `envelope.tcl` 的两条无 UI 网格路径。默认斜器件适配（`adapt_oblique=true`、`orientation=auto`）：对源点云（实体边线顶点 + 每条边 129 个采样点）做 XY 凸包，求最小面积旋转矩形，角度归一化到 (-45,45]、面积并列取 |angle| 较小者，Z 范围取原生包围盒，再在旋转局部坐标系内用 `*createnode`、`*createlist nodes`、`*createelement 208` 生成结构化 Hex8 网格。`adapt_oblique=false` 或 `orientation=axis` 时走轴对齐路径：沿最短边切 `min_layers` 片，逐片 `*solidblock` + `solidmap`，`*equivalence` 缝合后移入目标组件并删除临时组件。原文件摘要与抽取说明见 `src/envelopemesh/native/provenance.json`。
 
-- Windows、Python 3.11+、有许可证的 HyperMesh 2020 / hmbatch.exe。
-- 输入为含包络几何的 `.hm`；`components` 模式按组件包围盒，`solids` 模式按每个实体包围盒。
+- Windows、Python 3.11+、HyperMesh 2020 / hmbatch.exe。
+- `components` 模式按整个组件取包络源，`solids` 模式按每个实体取包络源；斜器件适配只绕全局 Z 轴旋转。
 - 目标组件当前不得已有单元（实体与引用保留），并拒绝 `_envTmp*` 残留工作组件。
 - 不支持 STEP 导入、几何修复、SimLab、Abaqus 或提交求解。
 - 尺寸遵循模型原坐标单位，不推断或转换为毫米。
-- 默认 `mesh_size=0.5`、`mesh_min_size=0.025`、`jacobian=0.7`、`min_layers=2`；`min_layers` 恢复为 1..1000。
+- 默认 `mesh_size=0.5`、`mesh_min_size=0.025`、`jacobian=0.7`、`min_layers=2`、`orientation=auto`、`angle=0.0`、`adapt_oblique=true`；`min_layers` 恢复为 1..1000。
+- `orientation` 可选 `auto`（自动求最小面积旋转矩形）、`axis`（强制轴对齐）或 `angle`（使用 `angle` 度数）。
 
 ## 安装与迁移
 
@@ -60,8 +61,8 @@ envelopemesh tools
 
 - 每个目标独立执行，返回 `target_results`，包含 `target`、`component`、`status` 和失败时的 `error`。
 - 失败目标新增的单元、节点、实体和临时组件会被清理；清理失败则整批失败。
-- 至少一个目标成功时发布新 HM，结果为 `status=partial`、`meshing_status=partial`、`validation_status=passed_for_successful_targets`、`validation_passed=true`、`solver_ready=false`。
-- 所有目标失败时不发布。partial 不可 retry；需要重新规划未完成目标。
+- 只要存在失败目标，就不发布 partial HM；结果为 `status=partial`、`meshing_status=partial`、`validation_status=passed_for_successful_targets`、`validation_passed=true`、`solver_ready=false`，并返回最近一个已验收的上一步 HM（无则原输入）。
+- 所有目标失败时同样返回回退 HM。partial 不可 retry；需要重新规划未完成目标。
 
 ## API / MCP / Agent 接入
 

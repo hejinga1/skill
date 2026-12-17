@@ -1,0 +1,11 @@
+id = "screwmesh"
+version = "0.1.0"
+type = "project"
+description = "Mesh screws into Hex8 using the original ±Z-axis recognition and optionally run structure Tet meshing from an HM input."
+
+[capabilities]
+provides = ["mesh.screw", "mesh.structure_tet"]
+requires = []
+
+[compatibility]
+agents = ["multica", "generic"]

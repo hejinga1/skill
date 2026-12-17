@@ -7,6 +7,7 @@ import subprocess
 import time
 from contextlib import contextmanager
 from pathlib import Path
+import psutil
 
 
 def atomic_json(path, value):
@@ -60,6 +61,18 @@ def process_identity(pid):
         return None if fields[0] == "Z" else fields[19]
     except (OSError, IndexError):
         return None
+
+
+def worker_exited(job, identity_lookup=None, lease_expired=None):
+    """A missing process identity is not proof of exit while its PID still exists."""
+    from .store import startup_expired
+    pid = job.get('owner_pid', 0)
+    if not pid:
+        return bool((lease_expired or startup_expired)(job))
+    identity = (identity_lookup or process_identity)(pid)
+    if identity is None:
+        return not psutil.pid_exists(pid)
+    return identity != job.get('owner_identity')
 
 
 def terminate_owned(pid, identity):
@@ -120,6 +133,16 @@ def file_lock(path, timeout, cancelled=lambda: False):
                 else:
                     import fcntl
                     fcntl.flock(stream, fcntl.LOCK_UN)
+
+
+@contextmanager
+def job_lock(runtime, identifier, timeout):
+    """Serialize one job's cleanup outside the disposable job workspace."""
+    if (not isinstance(identifier, str) or len(identifier) != 24
+            or any(char not in '0123456789abcdef' for char in identifier)):
+        raise ValueError('Invalid job lock identifier')
+    with file_lock(Path(runtime)/'locks'/(identifier+'.lock'), timeout):
+        yield
 
 
 def short_path(value):

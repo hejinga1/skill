@@ -1,8 +1,8 @@
-# Configure the licensed HyperMesh launch file after installation/migration.
+# Configure the HyperMesh launch file after installation/migration.
 # Call override > SCREWMESH_HYPERMESH_PATH > this file.
 [software]
 hypermesh_path = ""
-# Optional structure_tet stage. Use a licensed SimLab -auto launcher and
+# Optional structure_tet stage. Use a SimLab -auto launcher and
 # compatible meshopt/input-clean scripts; empty values keep screws-only mode.
 simlab_path = ""
 meshopt_script = ""

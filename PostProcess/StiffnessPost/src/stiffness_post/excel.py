@@ -42,6 +42,9 @@ class CreateStiffnessXlsx:
         ("animation_frame_count", "动画帧数"),
         ("animation_status", "动画生成状态"),
         ("animation_error", "动画错误信息"),
+        ("curve_excel_file", "F-U曲线工作簿"),
+        ("curve_export_status", "F-U曲线导出状态"),
+        ("curve_export_error", "F-U曲线导出错误"),
     ]
 
     def __init__(self, save_path):
@@ -77,6 +80,7 @@ class CreateStiffnessXlsx:
         self._style_header(data_ws)
         slope = summary.get("signed_stiffness")
         intercept = summary.get("intercept")
+        direction = summary.get("reaction_force_direction", 1.0)
         for item in history_data:
             (time_value, displacement, reaction_force, filtered_force,
              in_fit_range) = item
@@ -87,7 +91,7 @@ class CreateStiffnessXlsx:
                 time_value,
                 displacement,
                 reaction_force,
-                filtered_force,
+                direction * filtered_force,
                 "是" if in_fit_range else "否",
                 fitted_force,
             ])

@@ -7,18 +7,25 @@ platforms: [windows]
 
 # FPCMesh — 独立 FPC 薄壁网格工具
 
+## Mesh 全局约束（必须执行）
+
+- 只接受 `.hm` 输入，最终只交付一个 `.hm`；不接受 STEP 或其它格式作为公共输入。
+- 只负责网格划分、网格优化、质量检查和独立重载验收；拒绝几何修复、材料、属性、接触、摩擦、绑定、载荷、工况、求解、HPC、后处理及 CAD 语义修复等非网格任务。
+- 不检查用户软件许可证，不要求许可证证明或日志；直接调用用户已配置的 HyperMesh/SimLab 和脚本，实际报错时如实报告。
+- 任务成功、失败或取消都清理全部中间文件。失败时返回最近一个已验收的上一步 HM；没有成功步骤时返回原始输入 HM，并在结果中给出路径和 SHA-256。
+
 API/CLI/MCP 共用 `fpcmesh_*` 10 个工具，详细契约见 `docs/INTEGRATION.md`。实际工具前缀以 harness 发现结果为准。不要直接执行内部 Tcl、worker 或原 GUI 脚本。
 
 ## 适用范围
 
-有许可证的 Windows HyperMesh 2020，存在的 HM，用户明确指定的 FPC 组件。每个目标组件必须有薄壁实体、且当前没有单元；拒绝已有 `tempfpc`、`tempfpcsolid` 或 `FPC_FAILED_*` 组件。原算法生成上表面四边形网格并按料厚拉伸 Hex8，体单元放回原实体所在组件；要求圆弧至少 3 个内部硬点、4 段网格。不负责 STEP、Geom-Clean、SimLab、Abaqus 或提交求解。
+Windows HyperMesh 2020，存在的 HM，用户明确指定的 FPC 组件。每个目标组件必须有薄壁实体、且当前没有单元；拒绝已有 `tempfpc`、`tempfpcsolid` 或 `FPC_FAILED_*` 组件。原算法生成上表面四边形网格并按料厚拉伸 Hex8，体单元放回原实体所在组件；要求圆弧至少 3 个内部硬点、4 段网格。不负责 STEP、Geom-Clean、SimLab、Abaqus 或提交求解。
 
 参数尺寸遵循模型原坐标单位，不推断为毫米。默认 mesh_size=0.5、mesh_min_size=0.05、jacobian=0.7、thick_layers=1、四边形 135/45 度、三角形 120/20 度。
 
 ## 调用流程
 
 1. 用户明确输入路径、精确组件名及新输出路径；输出父目录必须存在，输出文件不得已存在。
-2. `fpcmesh_runtime_info` 查看配置，必要时要求配置 hmbatch.exe 和许可证。该工具不启动软件。
+2. `fpcmesh_runtime_info` 查看配置，必要时要求配置 hmbatch.exe；原生 runtime 工作目录必须为 ASCII 路径，或具有可用的 Windows 8.3 短路径别名。该工具不启动软件。
 3. `fpcmesh_inspect` 只读检查冻结模型副本；查询 `fpcmesh_job_result` 获取组件计数、料厚查询和 eligible 初筛。eligible 不是几何或质量验收。
 4. `fpcmesh_plan` 生成计划，展示输入/输出/参数/风险，取得针对该计划的明确确认。plan 不启动 HyperMesh。
 5. 用同一计划调用 `fpcmesh_run(plan=..., confirmed=true)`。queued 只表示提交成功；持续通过 job_status/job_result 获取结果。

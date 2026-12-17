@@ -80,8 +80,10 @@ class Store:
         return [self.get(job_id) for job_id in ids]
 
     def set_owner(self, job_id, pid, identity):
+        if not identity:
+            return
         with self.connection() as conn:
-            conn.execute("UPDATE jobs SET owner_pid=?,owner_identity=?,updated=? WHERE id=? AND status IN ('queued','running')",
+            conn.execute("UPDATE jobs SET owner_pid=?,owner_identity=?,updated=? WHERE id=? AND status IN ('queued','running') AND owner_pid=0",
                 (pid, identity, now(), job_id))
 
     def claim(self, job_id, pid, identity):

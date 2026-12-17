@@ -17,7 +17,7 @@ def field(kind, default=..., **rules):
 NAME = field("string", minLength=1, maxLength=160)
 NAMES = field("array", [], items=NAME, maxItems=50, uniqueItems=True)
 IDS = field("array", [], items=field("integer", minimum=1, maximum=2000000000), maxItems=1000, uniqueItems=True)
-PATH = field("string", minLength=1)
+PATH = field("string", minLength=1, description="Existing nonempty HM or STP/STEP path on the execution machine.")
 SOFTWARE = field(["string", "null"], None)
 PARAMS = field("object", {}, additionalProperties=True)
 
@@ -30,20 +30,20 @@ def tool(operation, description, properties=None, required=()):
 JOB = {"job_id": field("string", pattern="^[a-f0-9]{24}$")}
 TOOLS = [
     tool("runtime_info", "Read configuration and bundled algorithm availability; never launch CAE."),
-    tool("inspect", "Inspect a frozen HM copy: thin-solid thickness and FRONT/BACK source groups.",
+    tool("inspect", "Inspect a frozen HM/STP/STEP copy: thin-solid thickness and FRONT/BACK source groups.",
          {"input_path": PATH, "component_names": NAMES, "hypermesh_path": SOFTWARE}, ["input_path"]),
     tool("check", "Check existing mixed shells/Hex8/Wedge6 in a frozen HM copy; no output publication.",
          {"input_path": PATH, "component_names": NAMES, "parameters": PARAMS, "hypermesh_path": SOFTWARE}, ["input_path"]),
     tool("plan", "Plan shield source surfaces, one-layer mixed body and one-layer solder; no native execution.",
-         {"input_path": PATH, "output_path": PATH, "component_names": NAMES, "solid_ids": IDS,
+         {"input_path": PATH, "output_path": field(["string", "null"], None, description="Optional for STP (<stem>-mesh.hm); HM is committed in place and must match the input."), "component_names": NAMES, "solid_ids": IDS,
           "side": field("string", "FRONT", enum=["FRONT", "BACK"]), "stage": field("string", "auto", enum=list(STAGES)),
           "replace_solder": field("boolean", False),
-          "allow_surface_pending": field("boolean", False, description="Publish a diagnostic surface HM when source quality fails so it can be repaired and continued."),
-          "parameters": PARAMS}, ["input_path", "output_path"]),
+          "allow_surface_pending": field("boolean", False, description="Record partial/surface_pending without publishing a diagnostic HM; return the previous trusted HM or input."),
+          "parameters": PARAMS}, ["input_path"]),
     tool("run", "Queue a confirmed plan; independent reload must pass before output publication.",
          {"plan": field("object", additionalProperties=True), "confirmed": field("boolean", False), "hypermesh_path": SOFTWARE}, ["plan"]),
     tool("job_status", "Read durable state and native progress.", JOB, ["job_id"]),
-    tool("job_result", "Read a repeatable result, keeping checkpoints/logs available.", JOB, ["job_id"]),
+    tool("job_result", "Read the terminal result and clean intermediate files; retry uses the original input and code.", JOB, ["job_id"]),
     tool("job_log", "Read bounded log tails.", {**JOB, "lines": field("integer", 100, minimum=1, maximum=2000)}, ["job_id"]),
     tool("cancel_job", "Cancel only the owned job and preserve cleanup diagnostics.", JOB, ["job_id"]),
     tool("retry_job", "Confirm a full rerun of an unchanged failed plan and frozen software configuration.",

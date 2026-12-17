@@ -9,11 +9,8 @@ from pathlib import Path
 
 from .config import Config
 from .contracts import envelope
+from .delivery import apply_delivery_contract, cleanup_job, save_trusted_model, finish_terminal_job, delivery_plan, recover_completed_result, write_final_publication, clear_final_publication
 from .executor import Executor, NativeError, code_digest, publish_model, recover_native
-from .store import Store, TERMINAL
-from .util import atomic_json, digest, file_lock, process_identity
-
-
 from .store import Store, TERMINAL, startup_lease_expired
 from .util import atomic_json, digest, file_lock, process_identity
 
@@ -62,11 +59,27 @@ def reap_orphans(store: Store, current: str):
             continue
         directory = Path(job["request"]["job_directory"])
         recover_native(directory)
-        result = job["result"] or envelope(success=False, status="interrupted", job_id=job_id,
-            error_code="WORKER_INTERRUPTED", error="Recovered processes of a dead worker; retry requires matching frozen input and code.")
-        result["cleanup_required"] = False
-        atomic_json(directory / "result.json", result)
+        plan = delivery_plan(job["request"])
+        result = job.get("result")
+        if not isinstance(result, dict) or result.get("status") == "interrupted":
+            result = recover_completed_result(job_id, plan, directory) or result
+        if not isinstance(result, dict):
+            result = envelope(success=False, status="interrupted", job_id=job_id,
+                error_code="WORKER_INTERRUPTED", error="Recovered processes of a dead worker; retry requires matching input and code.")
+        result = apply_delivery_contract(result, plan, allow_validated_partial=True, job_directory=directory)
+        result.update(cleanup_required=True, intermediate_files="cleanup_required")
         store.finish(job_id, result)
+        if "delivery_error" in result:
+            continue
+        try:
+            cleanup_job(directory)
+        except OSError as exc:
+            result.update(cleanup_required=True, error_code="CLEANUP_FAILED",
+                          error=f"Failed to delete intermediate files: {exc}", intermediate_files="cleanup_required")
+            store.finish(job_id, result)
+        else:
+            result.update(cleanup_required=False, intermediate_files="cleaned")
+            store.finish(job_id, result)
 
 
 def execute_job(store, job):
@@ -146,29 +159,48 @@ def execute_job(store, job):
         validation = executor.execute("validate", working, validate_values, directory / "v")
         if digest(baseline) != baseline_sha or digest(working) != working_sha or digest(request["frozen_input"]) != request["input_sha256"]:
             raise NativeError("ACCEPTANCE_MODEL_CHANGED", "Frozen/checkpoint/baseline changed during independent reload")
-        passed = bool(validation.get("success") and validation.get("preservation_passed") and validation.get("quality_passed"))
+        passed = all(validation.get(key) is True for key in ("success", "reload_passed", "preservation_passed", "quality_passed"))
         receipt["validation"] = validation
         receipt["validation_status"] = "passed" if passed else "failed"
+        receipt["validation_passed"] = passed
         receipt["artifacts"].update(validation_log=validation["log_path"], baseline_sha256=baseline_sha)
         if digest(request["input_model_path"]) != request["input_sha256"]:
             receipt.update(status="failed", error_code="SOURCE_MODEL_CHANGED", error="Original model changed while job was executing")
             return receipt
         if cancelled():
             raise NativeError("CANCELLED", "Cancelled before output publication")
-        # Publish only a preserved/reload-verified HM; native phase failures remain explicit.
-        if passed and (request["output_hm_path"] or (job["operation"] == "inspect" and source.suffix.lower() != ".hm")):
-            output = Path(request["output_hm_path"] or Path(config.output_directory) / job_id / "imported.hm")
-            output_sha = publish_model(working, output)
-            receipt.update(output_hm_path=str(output), output_sha256=output_sha)
-            receipt["artifacts"]["output_model"] = str(output)
-        if job["operation"] == "inspect":
-            receipt["model_path"] = receipt.get("output_hm_path", request["input_model_path"])
-            receipt["model_sha256"] = receipt.get("output_sha256", request["input_sha256"])
+        snapshot = None
+        if passed and job["operation"] in {"generate", "optimize"}:
+            snapshot = save_trusted_model(directory, working, job["operation"], validation,
+                                          expected_sha256=working_sha)
         requested_stages_passed = receipt["generation_status"] in {"success", "not_requested"} and receipt["optimization_status"] in {"success", "not_requested"}
         receipt["success"] = passed and native.get("success") is True and requested_stages_passed
         receipt["status"] = "completed" if receipt["success"] else ("partial" if passed else "failed")
         if not receipt["success"]:
             receipt.update(error_code="MESH_ACCEPTANCE_FAILED", error=native.get("error") or validation.get("error") or "One or more requested stages/quality checks failed")
+        if passed and request["output_hm_path"]:
+            output = Path(request["output_hm_path"])
+            accepted = directory / snapshot["path"] if snapshot else working
+            expected_mesh_sha = snapshot["sha256"] if snapshot else working_sha
+            marked = receipt["success"]
+            if marked:
+                write_final_publication(job_id, output, expected_mesh_sha, directory)
+            try:
+                output_sha = publish_model(accepted, output, in_place=bool(request.get("in_place_hm")),
+                    expected_input_sha256=request["input_sha256"], expected_mesh_sha256=expected_mesh_sha,
+                    job_directory=directory, cancelled=cancelled)
+            except BaseException:
+                if marked:
+                    clear_final_publication(directory)
+                raise
+            receipt.update(output_hm_path=str(output), output_sha256=output_sha)
+            if request.get("in_place_hm"):
+                receipt.update(input_sha256_before=request["input_sha256"], input_sha256_after=output_sha,
+                               input_modified=output_sha != request["input_sha256"])
+            receipt["artifacts"]["output_model"] = str(output)
+        if job["operation"] == "inspect":
+            receipt["model_path"] = receipt.get("output_hm_path", request["input_model_path"])
+            receipt["model_sha256"] = receipt.get("output_sha256", request["input_sha256"])
         return receipt
 
 
@@ -202,14 +234,11 @@ def main():
     finally:
         done.set()
         thread.join(timeout=3)
+    plan = delivery_plan(job["request"])
+    result = apply_delivery_contract(result, plan, allow_validated_partial=True, job_directory=job["request"]["job_directory"])
     directory = Path(job["request"]["job_directory"])
     atomic_json(directory / "result.json", result)
-    store.finish(job["id"], result)
-    if not (result or {}).get("cleanup_required"):
-        # Keep the receipt and frozen input (for retry) until the result is read;
-        # every scratch/checkpoint/log artifact is disposable.
-        keep = {"result.json", Path(job["request"]["frozen_input"]).name}
-        prune_job(directory, keep=keep)
+    finish_terminal_job(store, {**job, "status": result["status"], "result": result}, plan, directory)
 
 
 if __name__ == "__main__":

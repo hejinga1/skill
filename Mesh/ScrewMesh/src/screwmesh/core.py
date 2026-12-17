@@ -11,9 +11,12 @@ class MeshError(ValueError):
     code = "INVALID_ARGUMENTS"
 
 
-DEFAULTS = {"mesh_size": 0.5, "mesh_min_size": 0.025, "jacobian": 0.7, "head_layers": 2,
+DEFAULTS = {"mesh_size": 0.5, "mesh_min_size": 0.025, "jacobian": 0.7, "head_layers": 1,
             "collapse": 0.1, "holnum": 8}
 LIMITS = {"mesh_size": (0.001, 1000.0), "mesh_min_size": (0.001, 1000.0)}
+
+
+EXTERNAL_SCRIPT_KEYS = ("meshopt_script", "inpclean_script")
 
 
 def digest(path: str | Path) -> str:
@@ -22,6 +25,27 @@ def digest(path: str | Path) -> str:
         for block in iter(lambda: stream.read(1048576), b""):
             h.update(block)
     return h.hexdigest()
+
+
+def external_script_hashes(runtime):
+    return {key: digest(runtime[key]) for key in EXTERNAL_SCRIPT_KEYS}
+
+
+def validate_external_script_hashes(runtime, expected):
+    if not isinstance(expected, dict) or set(expected) != set(EXTERNAL_SCRIPT_KEYS):
+        raise MeshError("structure_tet plan is missing its external script fingerprint")
+    if not isinstance(runtime, dict):
+        raise MeshError("structure_tet plan is missing its external runtime binding")
+    for key in EXTERNAL_SCRIPT_KEYS:
+        path = runtime.get(key)
+        if not isinstance(path, str) or not path:
+            raise MeshError("structure_tet plan is missing its external runtime binding")
+        try:
+            actual = digest(path)
+        except OSError as exc:
+            raise MeshError(f"{key} changed since plan; create a new plan") from exc
+        if actual != expected[key]:
+            raise MeshError(f"{key} changed since plan; create a new plan")
 
 
 def validate_names(names, key="component_names", minimum=1):
@@ -77,7 +101,7 @@ def plan_digest(plan):
 
 
 class ScrewMesh:
-    def plan(self, input_path, output_path, *, screw_component_names=None, structure_component_names=None,
+    def plan(self, input_path, output_path=None, *, screw_component_names=None, structure_component_names=None,
              parameters=None, stage="screws"):
         from .executor import code_digest
         source = Path(input_path).expanduser().resolve(strict=True)
@@ -87,10 +111,13 @@ class ScrewMesh:
         structures = validate_names(structure_component_names or [], "structure_component_names", 0)
         if set(screws) & set(structures):
             raise MeshError("screw and structure component names must be disjoint")
-        dest = Path(output_path).expanduser().resolve()
+        if output_path is None:
+            raise MeshError("output_path is required")
+        requested = Path(output_path).expanduser()
+        dest = requested.resolve()
         if dest == source:
             raise MeshError("output_path must be different from input_path")
-        if dest.suffix.lower() != ".hm" or dest.exists() or dest.is_symlink():
+        if requested.is_symlink() or dest.suffix.lower() != ".hm" or dest.exists() or dest.is_symlink():
             raise MeshError("output_path must be a new .hm file; existing outputs are refused")
         if not dest.parent.is_dir():
             raise MeshError("output parent directory must exist")
@@ -101,11 +128,13 @@ class ScrewMesh:
         if stage == "structure_tet" and not structures:
             raise MeshError("structure_tet requires structure_component_names")
         values = validate_parameters(parameters)
-        plan = {"input_path": str(source), "input_sha256": digest(source),
+        stages = (["ScrewMesh", "independent_reload"] if stage == "structure_tet" else
+                  ["GenScrewAndHole", "independent_reload"])
+        plan = {"input_path": str(source), "input_sha256": digest(source), "input_format": ".hm",
                 "output_path": str(dest), "screw_component_names": screws,
                 "structure_component_names": structures, "stage": stage,
                 "parameters": values, "code_sha256": code_digest(),
-                "stages": ["bolts", "screws", "independent_reload"] if stage == "screws" else ["structure_tet", "independent_reload"],
+                "stages": stages,
                 "units": "model_units", "geometry_preflight": False}
         plan["plan_id"] = plan_digest(plan)
         return plan
@@ -122,7 +151,10 @@ class ScrewMesh:
         if plan.get("stage") == "structure_tet":
             if not isinstance(plan.get("external_runtime"), dict):
                 raise MeshError("structure_tet plan is missing its external runtime binding")
+            hashes = plan.get("external_runtime_sha256")
+            validate_external_script_hashes(plan["external_runtime"], hashes)
             current["external_runtime"] = plan["external_runtime"]
+            current["external_runtime_sha256"] = hashes
             current["plan_id"] = plan_digest(current)
         if current != plan:
             raise MeshError("input or code changed since plan was created; make and confirm a new plan")

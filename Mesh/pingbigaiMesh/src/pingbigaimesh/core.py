@@ -66,15 +66,11 @@ def fingerprint(plan):
                                      ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()).hexdigest()
 
 
-def make_plan(input_path, output_path, component_names=None, solid_ids=None, side="FRONT", stage="auto", parameters=None, replace_solder=False, allow_surface_pending=False):
+def make_plan(input_path, output_path=None, component_names=None, solid_ids=None, side="FRONT", stage="auto", parameters=None, replace_solder=False, allow_surface_pending=False):
     from .runtime import code_digest
-    source, output = Path(input_path).expanduser().resolve(strict=True), Path(output_path).expanduser().resolve()
-    if not source.is_file() or source.suffix.lower() != ".hm" or not source.stat().st_size:
-        raise MeshError("input_path must be a nonempty HM file")
-    if output == source or output.suffix.lower() != ".hm" or output.exists() or output.is_symlink():
-        raise MeshError("output_path must be a new HM file distinct from the input")
-    if not output.parent.is_dir():
-        raise MeshError("output parent directory must exist")
+    from .publication import model_input, model_output, input_contract
+    source = model_input(input_path, MeshError)
+    output = model_output(source, output_path, MeshError)
     names = globals()["component_names"]([] if component_names is None else component_names)
     ids = globals()["solid_ids"]([] if solid_ids is None else solid_ids)
     if bool(names) == bool(ids):
@@ -87,7 +83,7 @@ def make_plan(input_path, output_path, component_names=None, solid_ids=None, sid
         raise MeshError("allow_surface_pending applies only to the surface stage")
     if replace_solder and stage == "surface":
         raise MeshError("replace_solder applies only to body/solder generation")
-    plan = {"input_path": str(source), "output_path": str(output), "component_names": names,
+    plan = {"input_path": str(source), "output_path": str(output), **input_contract(source), "component_names": names,
             "solid_ids": ids, "side": side, "stage": stage, "replace_solder": replace_solder,
             "allow_surface_pending": allow_surface_pending, "parameters": globals()["parameters"](parameters),
             "input_sha256": digest(source), "code_sha256": code_digest(), "units": "model_units",

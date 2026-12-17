@@ -942,16 +942,25 @@ proc ::NewTetmesh::CollectSolidRecords {} {
     return $solidRecords
 }
 
+proc ::NewTetmesh::TaskBaseDir {} {
+    if {[info exists ::env(NEWTETMESH_TASK_DIR)] && $::env(NEWTETMESH_TASK_DIR) ne ""} {
+        set base [file normalize $::env(NEWTETMESH_TASK_DIR)]
+    } else {
+        set hmFile [hm_info currentfile]
+        if {[llength $hmFile] == 0} {
+            error "请先保存 HyperMesh 文件。"
+        }
+        set base [file dirname [file normalize $hmFile]]
+    }
+    if {![file isdirectory $base]} { file mkdir $base }
+    return $base
+}
+
 proc ::NewTetmesh::CreateTaskDir {prefix {hidden 1}} {
     variable lastTaskDir
 
-    set hmFile [hm_info currentfile]
-    if {[llength $hmFile] == 0} {
-        error "请先保存 HyperMesh 文件。"
-    }
     set stamp [clock format [clock seconds] -format "%Y%m%d_%H%M%S"]
-    set lastTaskDir [file join [file dirname [file normalize $hmFile]] \
-        "${prefix}_$stamp"]
+    set lastTaskDir [file join [::NewTetmesh::TaskBaseDir] "${prefix}_$stamp"]
     file mkdir $lastTaskDir
     catch {file attributes $lastTaskDir -hidden $hidden}
     return $lastTaskDir
@@ -4831,7 +4840,8 @@ proc ::NewTetmesh::RunImproved {corner} {
             set lastTaskDir $directory
         } else {
             set stamp [clock format [clock seconds] -format %Y%m%d_%H%M%S]
-            set directory [file join [file dirname $hm] "NewTetmesh_${stamp}_[clock clicks]"]
+            set directory [file join [::NewTetmesh::TaskBaseDir] \
+                "NewTetmesh_${stamp}_[clock clicks]"]
             file mkdir $directory
             set lastTaskDir $directory
         }
@@ -5773,7 +5783,8 @@ proc ::NewTetmeshOpt::RunOptimizationCore {} {
         catch {*writefile $hm 1}
 
         set stamp [clock format [clock seconds] -format %Y%m%d_%H%M%S]
-        set directory [file join [file dirname $hm] "NewTetmeshOpt_${stamp}_[clock clicks]"]
+        set directory [file join [::NewTetmesh::TaskBaseDir] \
+            "NewTetmeshOpt_${stamp}_[clock clicks]"]
         file mkdir $directory
         if {[catch {file attributes $directory -hidden 1}]} {
             catch {exec attrib +h [file nativename $directory]}

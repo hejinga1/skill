@@ -1,6 +1,7 @@
 """Fixed N/mm/ms convention around the unchanged numerical algorithm."""
 import math
 from . import numerical
+from .native.diagnostics import require_odb_validation
 
 UNITS = {"force": "N", "length": "mm", "time": "ms", "frequency": "kHz", "stiffness": "N/mm"}
 DEFAULTS = {"node_set": "REF-LOADROD", "displacement_node_set": "", "step_name": "",

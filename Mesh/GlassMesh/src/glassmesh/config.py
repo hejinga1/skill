@@ -64,10 +64,10 @@ class Config:
         if not path:
             raise ConfigurationError(f"Configure software.hypermesh_path in {self.config_path}, GLASSMESH_HYPERMESH_PATH, or --hypermesh-path")
         exe = Path(path)
-        if not exe.is_file() or exe.suffix.lower() != ".exe":
+        if not exe.is_file() or exe.name.lower() != "hmbatch.exe":
             raise ConfigurationError("HyperMesh hmbatch.exe launch file is missing or invalid")
         if os.name != "nt":
-            raise ConfigurationError("Native execution requires Windows and licensed HyperMesh; API/CLI/MCP are harness-independent")
+            raise ConfigurationError("Native execution requires Windows HyperMesh; API/CLI/MCP are harness-independent")
         if not str(short_path(self.runtime_directory)).isascii():
             raise ConfigurationError("HM 2020 requires an ASCII runtime path or a usable 8.3 alias")
         return Config(**{**self.dump(), "hypermesh_path": str(exe)})

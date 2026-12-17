@@ -2,8 +2,10 @@
 
 ## Unreleased
 
+- 按原 `envelope.tcl` 恢复斜器件包络：`adapt_oblique`（默认 true）、`orientation=auto|axis|angle`、`angle`。默认路径对源点云（实体边线顶点 + 每条边 129 个采样点；组件另含单元节点与组件节点）做 XY 凸包并求最小面积旋转矩形（角度归一化到 (-45,45]，并列取 |angle| 较小者），Z 范围取原生包围盒，在旋转局部坐标系内用 `*createnode` / `*createlist nodes` / `*createelement 208` 直接生成结构化 Hex8；`adapt_oblique=false` 或 `orientation=axis` 时保留原轴对齐 solidblock/solidmap 切片路径。
+- 新增 `orientedBlock` 独立重载验收：旋转局部坐标网格完整性、连通/流形、层数、Jacobian、体积比和旋转包围盒一致；validate 结果增加逐目标 `angle`。
 - 恢复 `min_layers=1..1000` 的上游参数范围。
-- 新增显式 `allow_partial`：逐目标执行、记录 `target_results`、清理失败目标新增实体，并在至少一个目标成功时发布 partial HM。
+- 新增显式 `allow_partial`：逐目标执行、记录 `target_results`、清理失败目标新增实体；只要存在失败目标，就不发布 partial HM，而是返回最近一个已验收的上一步 HM（无则原输入）。
 - partial 结果使用 `validation_status=passed_for_successful_targets`，`solver_ready=false`，禁止 retry；真实 HyperMesh 部分成功路径尚未验收。
 
 ## 0.1.0（初始本地工程，未发布）

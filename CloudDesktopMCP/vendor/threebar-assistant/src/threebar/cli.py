@@ -21,11 +21,13 @@ def main(argv=None) -> int:
     prepare.add_argument("--input", required=True)
     prepare.add_argument("--metal-component", required=True)
     prepare.add_argument("--plastic-component", required=True)
-    prepare.add_argument("--output-dir", required=True)
+    prepare.add_argument("--output-dir", default=None, help="Defaults to <input dir>/<input stem>_3bar")
     prepare.add_argument("--parameters", default="{}")
     prepare.add_argument("--participate", default=None, help="JSON list of component names")
     prepare.add_argument("--exclude", default=None, help="JSON list of component names")
     prepare.add_argument("--rename-plastic-to", default=None)
+    prepare.add_argument("--staged-hm", action="store_true",
+                         help="Team-lead mode: preserve the short first-step HM and export only final INP files")
     inspection = sub.add_parser("inspect-case", help="Inspect real HM components via hmbatch")
     inspection.add_argument("--plan", required=True)
     classification = sub.add_parser("classify-step", help="Confirm and merge explicitly selected STEP components")
@@ -51,7 +53,7 @@ def main(argv=None) -> int:
                                       args.output_dir, json.loads(args.parameters),
                                       json.loads(args.participate) if args.participate else None,
                                       json.loads(args.exclude) if args.exclude else None,
-                                      args.rename_plastic_to)
+                                      args.rename_plastic_to, args.staged_hm)
             elif args.command == "inspect-case":
                 result = inspect_case(json.loads(Path(args.plan).read_text(encoding="utf-8")))
             elif args.command == "classify-step":

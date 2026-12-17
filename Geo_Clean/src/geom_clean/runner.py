@@ -281,9 +281,11 @@ class WorkflowRunner:
         model_context = {}
         baseline_summary = None
         try:
-            ctx = self.context = WorkContext.create(input_path, output_root=output_dir, in_place_hm=in_place_hm)
-            result.update(input_path=str(ctx.source), work_dir=str(ctx.work_dir), in_place=ctx.in_place_hm,
-                          input_sha256_before=ctx.source_sha256, input_sha256_after=ctx.source_sha256)
+            ctx = self.context = WorkContext.create(input_path, output_root=output_dir, in_place_hm=in_place_hm,
+                                                    work_root=self.config.scratch_root())
+            result.update(input_path=str(ctx.source), work_dir=str(ctx.work_dir), output_path=str(ctx.output_path),
+                          in_place=ctx.in_place_hm, input_sha256_before=ctx.source_sha256,
+                          input_sha256_after=ctx.source_sha256)
             snapshot = ctx.path("input_snapshot" + ctx.source.suffix.lower())
             atomic_copy(ctx.source, snapshot)
             if fingerprint(snapshot) != ctx.source_sha256:
@@ -409,18 +411,25 @@ class WorkflowRunner:
                         except Exception as error:
                             result["errors"].append({"stage": "finalize", "message": str(error)})
                             result["status"] = "failed"
+                        try:
+                            if self.context.final_path.is_file():
+                                if result.get("status") == "passed" and result.get("validation_passed") is True:
+                                    stage = "publish"
+                                    published = self.context.publish_default()
+                                    result["final_model_path"] = str(published)
+                                else:
+                                    result["final_model_path"] = None
+                        except Exception as error:
+                            result["errors"].append({"stage": "publish", "message": str(error)})
+                            result["status"] = "failed"
                     try:
-                        errors = self.context.cleanup(keep_final=not self.context.in_place_hm)
+                        errors = self.context.cleanup(keep_final=False)
                         result["errors"].extend({"stage": "cleanup", "message": message} for message in errors)
                         if errors:
                             result["status"] = "failed"
                     except Exception as error:
                         result["errors"].append({"stage": "cleanup", "message": str(error)})
                         result["status"] = "failed"
-                    if not self.context.in_place_hm and self.context.final_path.is_file():
-                        result["final_model_path"] = str(self.context.final_path)
-                    if not self.context.in_place_hm and self.context.current and self.context.current != self.context.final_path and self.context.current.is_file():
-                        result["recovery_model_path"] = str(self.context.current)
                     if self.context.in_place_hm:
                         try:
                             result["original_preserved"] = fingerprint(self.context.source) == self.context.source_sha256
@@ -466,7 +475,7 @@ def main():
     parser.add_argument("--config")
     parser.add_argument("--json", action="store_true", help="Return JSON to stdout, not a report file")
     parser.add_argument("--classify-only", action="store_true", help="Import, organize components and validate Assembly/reload only")
-    parser.add_argument("--output-dir", help="User-approved parent directory for the unique task folder")
+    parser.add_argument("--output-dir", help="Existing directory for the direct output HM; no task subfolder is created")
     parser.add_argument("--in-place-hm", action="store_true",
                         help="After successful validation, atomically replace the input HM; only .hm is accepted")
     args = parser.parse_args()

@@ -29,12 +29,12 @@ async def verify(home, model=None, output=None):
             if model:
                 planned = await session.call_tool("screwmesh_plan", {"input_path": str(model),
                     "screw_component_names": ["SCREW_A"], "output_path": str(output)})
-                payload = planned.structuredContent or json.loads(planned.content[0].text)
+                planned_payload = planned.structuredContent or json.loads(planned.content[0].text)
                 if not planned.isError:
-                    assert "plan" in payload and payload["plan"]["plan_id"]
+                    assert "plan" in planned_payload and planned_payload["plan"]["plan_id"]
                 else:
-                    assert not payload.get("success")
-                plan = payload.get("plan", {})
+                    assert not planned_payload.get("success")
+                plan = planned_payload.get("plan", {})
                 refused = await session.call_tool("screwmesh_run", {"plan": plan, "confirmed": False})
                 assert refused.isError
                 assert not Path(output).exists()

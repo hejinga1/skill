@@ -1,6 +1,6 @@
 # CAEToolkit Agent 自主加载
 
-本入口让数字员工在只获得仓库地址的情况下，自主安装 CAEToolkit、选定项目和 Skill，并完成 MCP 注册、Agent 绑定与验证。
+本入口让数字员工在只获得仓库地址的情况下，自主安装 CAEToolkit、选定项目和 Skill，并完成 MCP 注册、Agent 绑定与验证。当前支持单 Skill、多 Skill 和包含 13 个统一 Skill 的全量加载。
 
 ## 1. 用户只需要提供
 
@@ -27,7 +27,7 @@ https://git.example.com/cae/CAE-Agent-Toolkit.git
 
 1. 克隆用户指定 Tag/Commit。
 2. 阅读 `AGENTS.md`、`BOOTSTRAP.md` 和 `HPC_AGENT_BOOTSTRAP_ARCHITECTURE.md`。
-3. 运行根目录 `scripts/bootstrap.ps1 -NonInteractive -Yes`。
+3. 按请求运行根目录 `scripts/bootstrap.ps1`：单 Skill 用 `-Skill`，多 Skill 用 `-Skills`，全量用 `-Profile full`，并追加 `-NonInteractive -Yes`；未指定时默认 HPC-only 兼容行为。
 4. bootstrap 自动解析 Skill 与项目依赖。
 5. 只安装选定项目。
 6. 只构建选定 Skill ZIP。
@@ -39,6 +39,8 @@ https://git.example.com/cae/CAE-Agent-Toolkit.git
 用户不需要手工执行 `git clone`、`pip install`、Skill 导入、MCP 注册或 Agent 绑定。
 
 ## 3. 加载单个 Skill
+
+源码选择：默认使用当前仓库；`-SourceRoot` 指定已检出的本地目录；`-RepoUrl` 指定远程仓库，可同时用 `-Ref` 指定 Tag/Commit。`-SourceRoot` 与 `-RepoUrl` 互斥，`-Ref` 必须配合 `-RepoUrl`，不会静默忽略指定版本。本地目录的版本由调用者预先检出，bootstrap 不修改该目录的 Git 状态。
 
 ```powershell
 powershell -File scripts/bootstrap.ps1 `
@@ -99,22 +101,32 @@ powershell -File scripts/bootstrap.ps1 `
   -NonInteractive -Yes
 ```
 
-安装全部项目：
+安装全部已登记项目：
 
 - `geom-clean`
 - `tet-mesh-opt`
 - `glassmesh`
+- `pingbigaimesh`
+- `envelopemesh`
+- `screwmesh`
+- `pcbmesh`
+- `fpcmesh`
 - `threebar-assistant`
 - `hpcbridge`
 - `stiffness-post`
 - `hypermesh-expert`
 
-构建全部 Skill：
+构建全部 13 个统一 Skill：
 
 - `cae-orchestrator`
 - `geom-clean`
 - `tet-mesh-opt`
 - `glassmesh`
+- `pingbigaimesh`
+- `envelopemesh`
+- `screwmesh`
+- `pcbmesh`
+- `fpcmesh`
 - `threebar`
 - `hpcbridge`
 - `stiffness-post`
@@ -133,6 +145,8 @@ powershell -File scripts/bootstrap_hpc.ps1 -NonInteractive -Yes
 ```powershell
 powershell -File scripts/bootstrap.ps1 -Skill hpcbridge -NonInteractive -Yes
 ```
+
+也支持 `scripts/bootstrap.ps1 -Profile hpc -NonInteractive -Yes`；两种 HPC-only 入口继续只安装 CAEToolkit + HPCBridge，并只构建、导入和绑定 `hpcbridge`。
 
 HPC 可追加：
 
@@ -173,6 +187,12 @@ bootstrap 自动选择 Python：
    - `-ReusePython`
 
 Agent 应自行探测当前环境，不需要用户选择这些参数。
+
+bootstrap 会先对 `<InstallRoot>/.tmp` 做实际写入检查，通过后同步 `TEMP`/`TMP`/`TMPDIR`、pip 缓存位置和 Python 的临时目录缓存。目录不可写时在安装前停止并报告具体路径，不修改系统权限。
+
+统一 CLI 和 MCP 优先查找自身 Python 的命令目录（Windows 为 `Scripts`，其它平台按 `sysconfig` 确定），不要求先激活虚拟环境。显式命令覆盖仍优先，未找到时回退到原有 `PATH`；执行项目时只给子进程补充命令目录，不修改系统全局 `PATH`。MCP 配置绑定目标 Python，不复制父进程的凭据或完整环境。
+
+bootstrap 使用目标 Python 的 `-I -m cae_toolkit.cli capabilities` 验证安装，避免依赖 `cae` 包装器所在位置或误用其它环境。
 
 ## 9. 输出位置
 
@@ -220,3 +240,5 @@ HPC 额外生成：
 - TeamX 只绑定选定 Skill。
 - MCP 名称为 `cae-toolkit`。
 - HPC 配置只在加载 `hpcbridge` 时生成。
+
+只加载 HPC 时，其它项目 `available=false` 是正常状态，不需要安装另外十一项。`available=true` 仅表示命令入口可发现，不代表 SSH/Slurm 已接通；HPC 连接应通过独立的只读接入验证，作业提交仍需本次明确确认。

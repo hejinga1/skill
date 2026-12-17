@@ -88,11 +88,6 @@ namespace OfflinePpt
         }
     }
 
-    public static class NativeWindow
-    {
-        [DllImport("user32.dll")]
-        public static extern bool ShowWindow(IntPtr windowHandle, int command);
-    }
 }
 '@
 }

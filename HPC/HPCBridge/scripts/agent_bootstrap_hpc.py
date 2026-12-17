@@ -2,13 +2,17 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+import tomllib
 import venv
 
 SKILL_ID = "hpcbridge"
@@ -82,12 +86,85 @@ def ensure_venv(install_root: Path, python: str) -> Path:
     return executable
 
 
+def configure_temporary_directory(install_root: Path) -> Path:
+    directory = install_root / ".tmp"
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryFile(prefix="cae-bootstrap-", dir=directory):
+            pass
+    except OSError as exc:
+        raise RuntimeError(f"Bootstrap temporary directory is not writable: {directory}") from exc
+    os.environ.update(TEMP=str(directory), TMP=str(directory), TMPDIR=str(directory),
+                      PIP_CACHE_DIR=str(directory / "pip-cache"))
+    tempfile.tempdir = str(directory)
+    return directory
+
+
 def python_has_dependencies(python: Path) -> bool:
     result = run([python, "-I", "-c", "import mcp, psutil"], check=False)
     return result.returncode == 0
 
 
+def build_requirements(source: Path) -> list[str]:
+    metadata = tomllib.loads((source / "pyproject.toml").read_text(encoding="utf-8"))
+    return metadata.get("build-system", {}).get("requires", [])
+
+
+def requirement_name(requirement: str) -> str:
+    match = re.match(r"[A-Za-z0-9_.-]+", requirement.strip())
+    if not match:
+        raise RuntimeError(f"Invalid build requirement: {requirement}")
+    return match.group(0).lower().replace("_", "-")
+
+
+def wheel_version(wheelhouse: Path, name: str) -> str | None:
+    candidates = [path.name.split("-")[1] for path in wheelhouse.glob("*.whl")
+                  if path.name.lower().startswith(name.lower().replace("-", "_") + "-")]
+    if not candidates:
+        return None
+    def key(value):
+        return tuple(int(part) if part.isdigit() else part for part in re.split(r"[.-]", value))
+    return sorted(candidates, key=key)[-1]
+
+
+def build_dependency_status(python: Path, requirements: list[str]) -> dict[str, bool]:
+    code = ("import importlib.metadata as m, json, sys; "
+            "from pip._vendor.packaging.requirements import Requirement; "
+            "reqs=[Requirement(r) for r in json.loads(sys.argv[1])]; result={}; "
+            "\nfor r in reqs:\n"
+            " if r.marker is not None and not r.marker.evaluate():\n"
+            "  result[str(r)]=True; continue\n"
+            " try: version=m.version(r.name)\n"
+            " except m.PackageNotFoundError:\n"
+            "  result[str(r)]=False; continue\n"
+            " result[str(r)]=r.specifier.contains(version, prereleases=True)\n"
+            "print(json.dumps(result))")
+    result = run([python, "-I", "-c", code, json.dumps(requirements)])
+    try:
+        return json.loads(result.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("Target Python returned invalid build dependency status") from exc
+
+
+def prepare_build_requirements(python: Path, source: Path, wheelhouse: Path | None) -> None:
+    requirements = build_requirements(source)
+    if not requirements:
+        return
+    status = build_dependency_status(python, requirements)
+    if all(status.values()):
+        return
+    if wheelhouse is None:
+        raise RuntimeError("Target Python is missing build requirements; provide an offline --wheelhouse")
+    pending = [item for item in requirements if not status[item]]
+    if wheel_version(wheelhouse, "setuptools") is None and any(requirement_name(item) == "setuptools" for item in pending):
+        raise RuntimeError("Offline wheelhouse is missing build requirements: setuptools>=68")
+    run([python, "-m", "pip", "install", "--disable-pip-version-check", "--no-index",
+         "--find-links", str(wheelhouse), *pending])
+
+
 def install_local(python: Path, source: Path, extras: str = "", no_deps: bool = False, wheelhouse: Path | None = None) -> None:
+    if source.is_dir():
+        prepare_build_requirements(python, source, wheelhouse)
     target = str(source) + extras
     command = [python, "-m", "pip", "install", "--disable-pip-version-check", "--no-build-isolation"]
     if no_deps:
@@ -206,9 +283,42 @@ def register_teamx(multica: str, agent_id: str, skill_zip: Path, mcp_config: Pat
             "removed_legacy_skill": removed_legacy_skill, "removed_legacy_mcp": removed_legacy_mcp}
 
 
-def verify(python: Path, hpc_config: Path) -> dict:
+def sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def source_manifest(repo: Path, source: Path, skill_zip: Path) -> dict:
+    repo = repo.resolve()
+    source = source.resolve()
+    prefix = source.relative_to(repo).as_posix()
+    files = {}
+    excluded = {".git", ".venv", "venv", "build", "dist", ".tmp", "state", "__pycache__"}
+    for path in sorted(source.rglob("*")):
+        relative = path.relative_to(source)
+        if any(part in excluded for part in relative.parts) or path.suffix in {".pyc", ".pyo"} or not path.is_file():
+            continue
+        files[f"{prefix}/{relative.as_posix()}"] = sha256_file(path)
+    tree_sha256 = hashlib.sha256(json.dumps(files, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    git_check = run(["git", "-C", repo, "rev-parse", "--is-inside-work-tree"], check=False)
+    if git_check.returncode == 0 and git_check.stdout.strip() == "true":
+        head = run(["git", "-C", repo, "rev-parse", "HEAD"], check=False).stdout.strip() or None
+        status_result = run(["git", "-C", repo, "status", "--porcelain", "--untracked-files=all"], check=False)
+        if status_result.returncode:
+            raise RuntimeError(f"Unable to determine source Git state: {status_result.stderr.strip()}")
+        status = status_result.stdout.splitlines()
+        git = {"is_repository": True, "head": head, "dirty": bool(status),
+               "status": status, "state": "dirty" if status else "clean"}
+    else:
+        git = {"is_repository": False, "head": None, "dirty": None, "status": [], "state": "non-git"}
+    return {"source": str(source), "git": git, "files": files, "tree_sha256": tree_sha256,
+            "skill_zip": {"path": str(skill_zip), "sha256": sha256_file(skill_zip)}}
+
+
+def verify(python: Path, hpc_config: Path, repo: Path | None = None) -> dict:
     environment = os.environ.copy()
     environment["HPCBRIDGE_CONFIG"] = str(hpc_config)
+    python_environment = environment.copy()
+    python_environment["HPCBRIDGE_CONFIG"] = str(hpc_config)
     cae = python.parent / ("cae.exe" if os.name == "nt" else "cae")
     capabilities = run([cae, "capabilities"], env=environment, check=False)
     if not capabilities.stdout.strip():
@@ -220,7 +330,22 @@ def verify(python: Path, hpc_config: Path) -> dict:
     runtime = run([cae, "run", SKILL_ID, "--", "runtime-info"], env=environment)
     if runtime.returncode:
         raise RuntimeError("cae run hpcbridge -- runtime-info failed")
-    return {"hpcbridge_available": True, "runtime_info": json.loads(runtime.stdout)}
+    installed_versions = {}
+    if repo is not None:
+        code = ("import importlib.metadata as m, json; "
+                "print(json.dumps({'hpcbridge': m.version('hpcbridge')}))")
+        version_result = run([python, "-I", "-c", code], env=python_environment)
+        try:
+            installed_versions = json.loads(version_result.stdout)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError("Target Python returned invalid distribution versions") from exc
+        source = repo / "HPC" / "HPCBridge" / "pyproject.toml"
+        expected = tomllib.loads(source.read_text(encoding="utf-8"))["project"]["version"]
+        actual = installed_versions.get(SKILL_ID)
+        if actual != expected:
+            raise RuntimeError(f"Installed version mismatch for {SKILL_ID}: expected {expected}, found {actual}")
+    return {"hpcbridge_available": True, "runtime_info": json.loads(runtime.stdout),
+            "installed_versions": installed_versions}
 
 
 def write_receipt(path: Path, payload: dict) -> None:
@@ -264,11 +389,8 @@ def main(argv=None) -> int:
         }}, ensure_ascii=False, indent=2))
         return 0
 
-    temp_dir = install_root / ".tmp"
-    temp_dir.mkdir(parents=True, exist_ok=True)
-    os.environ.update(TEMP=str(temp_dir), TMP=str(temp_dir), TMPDIR=str(temp_dir),
-                      PIP_CACHE_DIR=str(temp_dir / "pip-cache"))
     repo = locate_repo(args.source_root, args.repo_url, args.ref, install_root)
+    configure_temporary_directory(install_root)
     base_python = Path(find_python(args.python))
     reuse_python = args.reuse_python or python_has_dependencies(base_python)
     python = base_python if reuse_python else ensure_venv(install_root, str(base_python))
@@ -293,7 +415,20 @@ def main(argv=None) -> int:
     if not args.hpcbridge_config:
         render_hpc_config(repo, install_root, hpc_config)
     write_mcp_config(python, hpc_config, mcp_config)
-    verification = verify(python, hpc_config)
+    verification = verify(python, hpc_config, repo)
+
+    import zipfile
+    sources = {"projects": {
+        "cae-agent-toolkit": source_manifest(repo, repo / "CAEToolkit", skill_zip),
+        SKILL_ID: source_manifest(repo, repo / "HPC" / "HPCBridge", skill_zip),
+    }}
+    with zipfile.ZipFile(skill_zip) as archive:
+        sources["skill_zip_contents"] = {
+            name: hashlib.sha256(archive.read(name)).hexdigest()
+            for name in sorted(archive.namelist()) if not name.endswith("/")
+        }
+    sources["skill_zip"] = {"path": str(skill_zip), "sha256": sha256_file(skill_zip)}
+    repo_git = sources["projects"]["cae-agent-toolkit"]["git"]
 
     teamx = None
     if args.register_teamx:
@@ -303,19 +438,20 @@ def main(argv=None) -> int:
         teamx = register_teamx(args.multica, agent_id, skill_zip, mcp_config, install_root,
                               args.replace_legacy_direct_hpc)
 
-    commit = run(["git", "-C", repo, "rev-parse", "HEAD"], check=False).stdout.strip()
     receipt = {
-        "schema_version": 1,
+        "schema_version": 2,
         "mode": "hpc-only",
         "created_at": time.time(),
         "repo": str(repo),
-        "repo_commit": commit or None,
+        "repo_commit": repo_git["head"],
+        "repo_git": repo_git,
         "install_root": str(install_root),
         "python": str(python),
         "reused_python": bool(reuse_python),
         "projects": ["cae-agent-toolkit", SKILL_ID],
         "skills": [SKILL_ID],
         "skill_zip": str(skill_zip),
+        "sources": sources,
         "hpcbridge_config": str(hpc_config),
         "mcp_config": str(mcp_config),
         "teamx": teamx,

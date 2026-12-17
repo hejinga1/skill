@@ -1,0 +1,8 @@
+include README.md SKILL.md CHANGELOG.md config.toml
+include mcp.connection.example.json .gitlab-ci.yml .gitignore
+recursive-include src/pingbigaimesh/native *.tcl *.json
+recursive-include docs *.md
+recursive-include scripts *.py
+recursive-include integrations *.py *.yaml *.json
+recursive-include tests *.py
+exclude mcp.connection.json

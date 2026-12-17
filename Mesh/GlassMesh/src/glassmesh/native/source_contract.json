@@ -1,0 +1,22 @@
+{
+  "source_file": "Glassmesh.tcl",
+  "source_sha256": "01a67f198008f0a8b893548fd816dd91c8809b7515901db14f36dda92a6b2c26",
+  "core_files": ["Glassmesh_core.tcl"],
+  "gui_excluded": ["::Glassmesh::CreateUserPanel", "::Glassmesh::Savehm", "::Glassmesh::SelectComp", "DropProcessGlassmesh"],
+  "procedure_count": 212,
+  "procedures_sha256": "0b11adc9a991c66f91400c939873a3a0cfe80f589751d1d989a3a056d9bc2867",
+  "upstream_procedures_sha256": "0b11adc9a991c66f91400c939873a3a0cfe80f589751d1d989a3a056d9bc2867",
+  "entrypoints": {"run": "::Glassmesh::generateGlassMesh"},
+  "execution_order": ["partitionGlass", "addCornerHardPoints", "meshGlassFaces", "finishGlassMesh"],
+  "default_parameters": {
+    "mesh_size": 0.8,
+    "mesh_min_size": 0.025,
+    "jacobian": 0.7,
+    "corner_size": 0.3,
+    "corner_arc_factor": 1.1,
+    "thick_layers": 4,
+    "skip_meshed_faces": true,
+    "material": "CG5"
+  },
+  "policy": "Mesh procedure names, argument lists and bodies are retained verbatim. GUI callbacks are not executed by the headless adapter; default parameters and the original generateGlassMesh entrypoint are preserved."
+}

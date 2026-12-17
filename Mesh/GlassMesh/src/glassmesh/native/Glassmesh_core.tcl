@@ -260,6 +260,23 @@ proc ::Glassmesh::setName {suffix} { return "TP-LENS_${suffix}-MOS" }
 # 玻璃组件名必须是 TP-LENS-R-{材料};不是就改名。返回最终用的组件名。
 # 改名失败(重名/命令报错)时保留原名并提示 —— 后续只有「放实体网格」和 equivalence 依赖它,
 # set / 2D 组件名不受影响,所以不致命。
+proc ::Glassmesh::normalizeGlassCompName {compId compName} {
+    set want [::Glassmesh::glassCompName]
+    if {$compName eq $want} { return $compName }
+    # 已有同名的别的组件 → 不改,否则出现重名组件
+    if {![catch {set eid [hm_getvalue comps name="$want" dataname=id]}]} {
+        set eid [lindex $eid 0]
+        if {[string is integer -strict $eid] && $eid > 0 && $eid != $compId} {
+            Message "已存在组件 $want (id=$eid)，$compName 不改名，请先处理重名"
+            return $compName
+        }
+    }
+    if {[catch {*setvalue comps id=$compId name="$want"} err]} {
+        Message "组件 $compName 改名为 $want 失败: $err"
+        return $compName
+    }
+    return $want
+}
 
 
 # 工作组件 -> 原玻璃组件名;无映射时退回自身
@@ -5703,7 +5720,7 @@ proc ::Glassmesh::prepareSetTemplate {} {
     if {![file exists $config]} {error "缺少Abaqus模板配置: $config"}
     set f [open $config r];fconfigure $f -encoding utf-8
     set path [string trim [gets $f]];close $f
-    if {![file isfile $path] && ![file isdirectory $path]} {error "Abaqus模板不存在: $path"}
+    if {![file isfile $path]} {error "Abaqus模板不存在: $path"}
     *templatefileset $path
 }
 

@@ -1,11 +1,13 @@
 {
-  "algorithm": "Screwmesh extracted headless core",
-  "algorithm_sha256": "443ae512ec00291a929afdee53810e80896bbf179ef94e5e26a0d571661ec0a8",
+  "algorithm": "Screwmesh source-synchronized headless core",
+  "algorithm_sha256": "0138f1b472a64b1362dda31c216c625ebac8454185fe65f431d569495c485d35",
   "upstream_filename": "Screwmesh.tcl",
   "upstream_sha256": "3a6b9c5f5707f4e226bac58cf76cd2a6a3ce28d7b03d8cf1a371007a8041143d",
-  "extraction": "GUI panel, Savehm, pickers and one-click flow removed; Hex8 algorithm procedures retained, with an optional portable SimLab structure_tet adapter and independent Tet4/Tet10 reload acceptance",
+  "extraction": "The user-designated Screwmesh.tcl mesh procedure names, arguments and bodies are retained verbatim, including its exact circle recognition and nodecleartempmark behavior. GUI pickers/panel/save callbacks are excluded. The public Hex8 entrypoint calls GenScrewAndHole once for all selected screws and structures. structure_tet calls the original ScrewMesh procedure with its fixed 30 hole segments and two inpclean.bat invocations. No arbitrary-axis or oblique-hole adaptation is included. Protocol, isolated HM delivery, independent acceptance and cleanup are external adapters.",
+  "source_contract": "source_contract.json",
+  "mesh_procedures_verbatim": 21,
   "native_target": "Windows HyperMesh 2020",
-  "simlab_target": "Optional licensed SimLab -auto with caller-supplied meshopt and input-clean scripts",
+  "simlab_target": "Optional SimLab -auto with caller-supplied meshopt and input-clean scripts",
   "native_end_to_end_verified": false,
   "simlab_end_to_end_verified": false,
   "license_status": "Upstream distribution authorization must be confirmed before publication"

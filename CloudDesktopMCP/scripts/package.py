@@ -12,7 +12,23 @@ args = parser.parse_args()
 if not args.label or any(c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-' for c in args.label):
     parser.error('invalid release label')
 INCLUDE = ['src','scripts','config','docs','tests','vendor','SKILL.md','README.md','LICENSE','pyproject.toml','.gitignore']
-EXCLUDED = {'__pycache__','.venv','.git','node_modules','build','dist','*.egg-info'}
+EXCLUDED = {'__pycache__','.venv','.git','node_modules','build','dist','*.egg-info',
+            '.runtime','state','runtime','outbox','diagnostics','inputs','outputs','reports'}
+PRIVATE_NAMES = {'local.toml','local.yaml'}
+PRIVATE_PARTS = {'state','runtime','.runtime','outbox'}
+PRIVATE_SUFFIXES = {'.pyc','.key','.db','.sqlite','.sqlite3'}
+
+
+def private_relative(path):
+    parts = Path(path).parts
+    name = parts[-1].lower() if parts else ''
+    return (any(part.lower() in PRIVATE_PARTS for part in parts)
+            or any(part.endswith('.egg-info') for part in parts)
+            or name in PRIVATE_NAMES
+            or name.startswith(('.env', 'config.local.'))
+            or Path(name).suffix in PRIVATE_SUFFIXES)
+
+
 files = []
 for name in INCLUDE:
     path = ROOT/name
@@ -22,7 +38,9 @@ for name in INCLUDE:
         relative = file.relative_to(ROOT)
         if any(part in EXCLUDED or part.endswith('.egg-info') for part in relative.parts):
             continue
-        if file.suffix in ('.pyc','.key') or file.name in ('.env','local.toml','local.yaml'):
+        # Defense in depth for nested vendor/local configuration, credentials and
+        # runtime databases, including names not known when the allowlist was made.
+        if private_relative(relative):
             continue
         if file.is_symlink():
             raise SystemExit('Symlink cannot be packaged: '+str(relative))

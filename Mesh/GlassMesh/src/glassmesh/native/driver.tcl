@@ -14,7 +14,7 @@ proc ::GlassMeshBridge::ensureSetTemplate {} {
     if {[file exists $config]} {return}
     set root [hm_info -appinfo SPECIFIEDPATH TEMPLATES_DIR]
     set template [file join $root feoutput abaqus explicit]
-    if {![file isdirectory $template]} {error "HyperMesh Abaqus explicit template unavailable: $template"}
+    if {![file isfile $template]} {error "HyperMesh Abaqus explicit template unavailable: $template"}
     set f [open $config w]
     fconfigure $f -encoding utf-8 -translation lf
     puts $f $template
@@ -27,7 +27,7 @@ proc ::GlassMeshBridge::inspect {component} {
         if {$component ne "" && $name ne $component} {continue}
         set solids [llength [componentIds solids $id]]
         set elements [llength [componentIds elems $id]]
-        set eligible [expr {$solids == 1 && $elements == 0 && [string match TP-LENS-R-* $name]}]
+        set eligible [expr {$solids == 1 && $elements == 0}]
         lappend rows "\{\"id\":$id,\"name\":[quote $name],\"solid_count\":$solids,\"element_count\":$elements,\"eligible\":[expr {$eligible ? {true} : {false}}]\}"
     }
     if {$component ne "" && ![llength $rows]} {error "component not found: $component"}
@@ -35,40 +35,29 @@ proc ::GlassMeshBridge::inspect {component} {
 }
 proc ::GlassMeshBridge::preflight {component params} {
     set id [findComponent $component]
-    if {$component ne "TP-LENS-R-[dict get $params material]"} {
-        error "algorithm requires exact TP-LENS-R-material component name; no implicit rename"
-    }
-    if {[llength [componentIds solids $id]] != 1 || [llength [componentIds elems $id]] != 0} {
-        error "requires a single uncut, unmeshed glass solid"
-    }
-    foreach name [list tempcomp "TP-LENS-M-[dict get $params material]"] {
-        *createmark comps 1 "by name only" $name
-        if {[llength [hm_getmark comps 1]]} {error "reserved component already exists: $name"}
-    }
-    foreach name [expectedSetNames] {
-        *createmark sets 1 "by name only" $name
-        if {[llength [hm_getmark sets 1]]} {error "reserved output set already exists: $name"}
-    }
+    set name [hm_getvalue comps id=$id dataname=name]
+    set normalized [::Glassmesh::normalizeGlassCompName $id $name]
+    set ::Glassmesh::selectCompList [list $normalized]
     return $id
 }
 proc ::GlassMeshBridge::run {output component params baseline progressPath} {
     ::GlassMeshBridge::ensureSetTemplate
     source -encoding utf-8 [file join $::GlassMeshBridge::scriptDir Glassmesh_core.tcl]
     if {![llength [info commands Message]]} {proc ::Message {text} {puts stderr $text}}
-    set id [preflight $component $params]
-    set initial [snapshot]
     foreach {key variable} {mesh_size meshSize mesh_min_size meshMinSize jacobian jacobian
                            corner_size cornerSize corner_arc_factor cornerArcFactor thick_layers thickLayers
                            skip_meshed_faces skipMeshedFaces material material} {
         set ::Glassmesh::$variable [dict get $params $key]
     }
-    set ::Glassmesh::selectCompList [list $component]
+    set id [preflight $component $params]
+    set initial [preservationSnapshot $id [dict get $params material]]
+    hm_answernext yes
+    *writefile $output 1
+    if {![file exists $output] || [file size $output] == 0} {error "pre-mesh model was not saved"}
+    ::GlassMeshBridge::progress $progressPath mesh
+    hm_answernext yes
     ::Glassmesh::withPerfOptions {
-        foreach {stage procedure} {split splitGlass seams suppressGlassSeams secondary_split splitSecondaryRegions
-                                   hardpoints addCornerHardPoints surface meshGlassFaces solids finishGlassMesh} {
-            ::GlassMeshBridge::progress $progressPath $stage
-            ::Glassmesh::withPreservedMarks { ::Glassmesh::$procedure }
-        }
+        ::Glassmesh::generateGlassMesh
     }
     checkRecords $initial
     set count [quality $id $params]
@@ -90,8 +79,8 @@ proc ::GlassMeshBridge::validate {component params baseline} {
         if {[dict keys [dict get $final $type]] ne [dict keys $records]} {error "entity IDs changed after independent reload: $type"}
     }
     if {[lsort [dict keys $final]] ne [lsort [dict keys [dict get $expected final]]]} {error "entity types changed after independent reload"}
-    set id [findComponent $component]
-    if {$id != [dict get $expected component_id]} {error "component ID changed after reload"}
+    set id [dict get $expected component_id]
+    if {![hm_entityinfo exist comps $id -byid]} {error "component missing after reload"}
     set count [quality $id $params]
     if {$count != [dict get $expected solid_count]} {error "solid count changed after reload"}
     checkSets [dict get $expected coat_id] $id

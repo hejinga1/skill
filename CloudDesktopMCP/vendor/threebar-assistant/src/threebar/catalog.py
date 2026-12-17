@@ -30,17 +30,19 @@ def describe() -> dict[str, Any]:
         "model_processing_status": "not_run",
         "runtime_actions": [],
         "blocked_actions": ["inspect", "import_step", "build_case", "export_inp", "run_mesh", "apply_materials"],
-        "pipeline": ["component_review", "mesh", "materials", "connections", "case", "checks", "export"],
+        "pipeline": ["component_review", "external_mesh_validation", "rod_creation", "rod_meshing", "materials", "connections", "case", "checks", "export"],
         "phase_details": {
             "component_review": "Identify source components and confirm metal/plastic membership; candidate names are not authorization.",
-            "mesh": "Generate/check participant mesh; disabled in this package.",
+            "external_mesh_validation": "Require upstream meshes for all participating non-rod components; ThreeBar does not mesh them.",
+            "rod_creation": "Create LoadRod and two SupportRod bodies parametrically in HyperMesh.",
+            "rod_meshing": "Mesh only the three rods with HyperMesh solidmap as C3D8R.",
             "materials": "Bind material and property and element types; disabled in this package.",
             "connections": "Tie, cohesive and contact creation; disabled in this package.",
             "case": "Create rods, supports, loading and FRONT/BACK cases; disabled in this package.",
             "checks": "Verify mesh/material/connections/rods/loads/output/template in HyperMesh; disabled in this package.",
             "export": "Export Abaqus Explicit FRONT/BACK INP; disabled in this package.",
         },
-        "warning": "The legacy build_case performs meshing, material updates, connection creation and case writes; do not invoke it to skip phases.",
+        "warning": "The legacy build_case validates upstream non-rod meshes, creates and meshes only the three rods, then updates materials, connections and case writes; do not invoke it to skip phases.",
     }
 
 

@@ -1,12 +1,13 @@
 {
   "algorithm": "Envelope extracted headless core",
-  "algorithm_sha256": "e211162891d15ff29155f2d4d3aa0c3f4a9d5145a03a9ddbd3637f1226b6f479",
+  "algorithm_sha256": "f62727a7520a05e23a5709b131fcca3e2af0a1fd9fabc4466dfae1309f8a41f7",
   "upstream_filename": "envelope.tcl",
   "upstream_sha256": "cf5d424b39c3f059bfb385e1d30c4e3a22254092e67d615308786a8cf3161c1a",
-  "extraction": "GUI panel, Savehm, pickers and one-click flow removed; five algorithm procedures retained and adapted with simplified scratch handling, explicit failure cleanup and stricter acceptance",
+  "extraction": "GUI panel, Savehm and pickers removed; both upstream meshing paths retained verbatim: adaptOblique=1/orientation=auto|angle uses the XY point cloud (CAD vertices + 129 samples per edge), convex-hull minimum-area rotated rectangle (angles normalised to (-45,45], ties to smaller |angle|), native global Z, and structured Hex8 grid built with *createnode/*createlist nodes/*createelement 208 in the rotated local frame; adaptOblique=0 or orientation=axis uses the axis-aligned block/solidmap slab path. Explicit parameter validation, per-slab generation checks, failure cleanup, current-collector restoration and target ownership checks are kept",
   "native_target": "Windows HyperMesh 2020",
-  "portable_additions": ["min_layers range restored to 1..1000", "Opt-in per-target partial success with failed-target cleanup and target_results"],
+  "portable_additions": ["min_layers range restored to 1..1000", "orientation=auto|axis|angle, angle and adapt_oblique parameters (upstream defaults auto/0/1)", "Opt-in per-target partial success with failed-target cleanup and target_results", "Transactional failure cleanup and collector restoration for each envelope target", "Independent-reload orientedBlock acceptance in the rotated local frame"],
   "native_end_to_end_verified": false,
+  "native_smoke_verified": "2026-12-17 HyperMesh 2020 batch on synthetic solidblock models: axis-aligned auto (angle 0, 16 Hex8) and orientation=angle 30 (40 Hex8) both completed with independent-reload validation passed; production models not verified",
   "partial_success_native_verified": false,
   "license_status": "Upstream distribution authorization must be confirmed before publication"
 }

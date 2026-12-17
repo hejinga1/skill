@@ -9,8 +9,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from .core import MeshError, digest
-from .util import atomic_json, hidden_process, process_identity, short_path, tcl_literal, terminate_owned
+from .util import hidden_process, launch_native, process_identity, recover_process_record, short_path, tcl_literal, terminate_owned
 
 RESOURCES = Path(__file__).with_name("native")
 BUNDLED_CORE = RESOURCES / "envelope_core.tcl"
@@ -57,11 +56,8 @@ def native_environment(exe, scratch):
 
 def recover_native(directory):
     for manifest in Path(directory).glob("*/native-process.json"):
-        record = json.loads(manifest.read_text(encoding="utf-8"))
         try:
-            if not record.get("identity") and process_identity(record["pid"]) is not None:
-                raise RuntimeError("Native process identity was not recorded; manual cleanup required")
-            terminate_owned(record["pid"], record.get("identity"))
+            recover_process_record(manifest)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
             raise NativeError("PROCESS_CLEANUP_FAILED", str(exc)) from exc
 
@@ -96,20 +92,14 @@ class Executor:
         tcl_arguments = " ".join(tcl_literal(x.replace("\\", "/") if i in (0, 1, 4, 5, 6, 7) else x)
                                  for i, x in enumerate(arguments))
         script.write_text("source -encoding utf-8 " + tcl_literal(str(short_path(resources / "driver.tcl")).replace("\\", "/")) + "\n" +
-                          "::EnvelopeMeshBridge::dispatch " + tcl_arguments + "\n", encoding="ascii")
+                          "::EnvelopeBridge::dispatch " + tcl_arguments + "\n", encoding="ascii")
         report.unlink(missing_ok=True)
         exe = Path(self.config.hypermesh_path)
         with (folder / "native.log").open("wb") as log:
-            proc = subprocess.Popen([str(exe), "-tcl", str(short_path(script))], cwd=short_path(folder),
-                                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                    env=native_environment(exe, short_path(folder)), **hidden_process())
-            identity = process_identity(proc.pid)
-            try:
-                atomic_json(folder / "native-process.json", {"pid": proc.pid, "identity": identity})
-                if not identity:
-                    proc.kill()
-                    proc.wait(timeout=20)
-                    raise NativeError("PROCESS_IDENTITY_UNAVAILABLE", "Native process identity could not be recorded")
+            with launch_native(folder / "native-process.json",
+                    [str(exe), "-tcl", str(short_path(script))], identity_reader=process_identity,
+                    cwd=short_path(folder), stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                    env=native_environment(exe, short_path(folder)), **hidden_process()) as (proc, identity):
                 started = time.monotonic()
                 while proc.poll() is None:
                     reason = "CANCELLED" if self.cancelled() else "NATIVE_TIMEOUT" if time.monotonic() - started > self.config.timeout_seconds else None
@@ -118,14 +108,6 @@ class Executor:
                         proc.wait(timeout=20)
                         raise NativeError(reason, "Native execution cancelled or timed out; output not published")
                     time.sleep(0.05)
-            except BaseException as exc:
-                try:
-                    if proc.poll() is None:
-                        terminate_owned(proc.pid, identity)
-                        proc.wait(timeout=20)
-                except (RuntimeError, OSError, subprocess.TimeoutExpired) as cleanup:
-                    raise NativeError("PROCESS_CLEANUP_FAILED", str(cleanup)) from exc
-                raise
         if self.cancelled():
             raise NativeError("CANCELLED", "Cancelled before acceptance")
         if not report.is_file():
@@ -139,25 +121,6 @@ class Executor:
         return result
 
 
-def publish_model(source, destination):
-    destination = Path(destination)
-    if not destination.parent.is_dir():
-        raise MeshError("Output parent directory no longer exists")
-    temporary = destination.with_name(destination.name + f".{os.getpid()}.tmp")
-    created = False
-    try:
-        with temporary.open("xb") as output:
-            created = True
-            with Path(source).open("rb") as model:
-                shutil.copyfileobj(model, output)
-            output.flush()
-            os.fsync(output.fileno())
-        if os.name == "nt":
-            os.rename(temporary, destination)
-        else:
-            os.link(temporary, destination)
-            temporary.unlink()
-    finally:
-        if created:
-            temporary.unlink(missing_ok=True)
-    return digest(destination)
+def publish_model(source, destination, **options):
+    from .publication import publish_mesh
+    return publish_mesh(source, destination, **options)

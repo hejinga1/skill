@@ -1,7 +1,7 @@
 {
   "source": "abaquspost/features/stiffness",
   "source_sha256": {
-    "abaqus_post.py": "ee680e2c8d740e88db9b747941851148406d345a8f2cc118b5371f4aa9ebb27c",
+    "abaqus_post.py": "9403c8734f591d315e4ebb5bf767154db2a86de5ba495bfe3cf755154524e14d",
     "avi_to_gif.py": "d0d198462a1d3d8db5055d7945311ed2b316abb8aa758776f147f20f1b72320d",
     "ppt_report.py": "af4751753463755cbf2c5ab39c5fe13e187df628a26c118f4869a7fd6e8ffbe0",
     "ppt_report_builder.mjs": "184e9126d466fd8ade51bbbe2fbab64e22a0fc3c3cd80c2d41d7b1207a8ce54e",
@@ -22,6 +22,7 @@
     "_paired_history_data",
     "calculate_reaction_stiffness"
   ],
+  "source_policy": "Post-processing logic follows the user-selected stiffness scripts; the bundled abaqus_post.py snapshot is byte-identical.",
   "original_application_modified": false,
   "native_validated": false,
   "numerical_function_sha256": {

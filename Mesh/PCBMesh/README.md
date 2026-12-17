@@ -9,12 +9,12 @@
 - 芯片本体拉伸、外露膜、`<film>-COAT` 和 `<chip-base>-F0-HIS` 集合。
 - PCB 副本按焊点区域切分、面网格、三角形转全四边形优化、板厚拉伸、主板上下膜和 `<chip-base>-MO` 集合。
 - `all`、`chips`、`board`、`split`、`surface`、`volume` 分步工作流；显式选择的芯片网格清理及自由丝印线清理。
-- 可选 `allow_face_pending` 保存面阶段失败现场，`continue` 从已保存 Quad4 工作面继续体网格，`cleanup_work` 清理历史工作组件。
+- 可选 `allow_face_pending` 只记录面阶段失败状态，不发布或返回诊断 HM；失败时只返回回退 HM。调用方须自行提供包含 `__PCBMesh_WORK_<board>` 及其所需 Quad4 源面网格的修复 HM 后才能重新 plan `continue`，`cleanup_work` 清理历史工作组件。
 - 现有网格检查、异步任务、进度、日志、取消和确认重试；独立 HyperMesh 进程重载验收后才发布新的 HM。
 - 已有芯片/焊点/膜复用、从已有本体补建膜、已有 PCB 本体/膜替换及同名 COAT/MO 集合 ID 保留。
-- 芯片清理覆盖 `<base>-SOLDER-R-*` 所有焊锡材料，保留组件/属性/几何供重新划分；支持额外焊盘曲线组件。
+- 芯片清理覆盖本体、膜和 `<base>-SOLDER-R-*` 所有焊锡材料单元，并删除相关 COAT/F0-HIS/MO 集合及接触面，保留组件/属性/几何供重新划分；支持额外焊盘曲线组件。
 
-Tcl 是原 `PCB.tcl` 的无界面适配，不依赖其全局函数、GUI 或外部 `model_transaction.tcl`。事务边界是冻结模型副本及成果发布；失败现场保留在作业目录。
+Tcl 是原 `PCB.tcl` 的无界面适配，不依赖其全局函数、GUI 或外部 `model_transaction.tcl`。事务边界是冻结模型副本及成果发布；失败现场仅在执行期间临时保留，终态全部清理。
 
 ## 安装和配置
 
@@ -29,7 +29,7 @@ pcbmesh runtime-info
 
 ## 使用
 
-芯片组件名为 `<device>-R-<material>` 或 `<device>-I-<material>`，同批器件基名须唯一。`examples/chips.json` 展示行格式；`package` 是信息字段，焊盘形状由几何识别。默认 PCB/芯片/焊点尺寸为 0.25/0.4/0.07，PCB/芯片本体各 3 层，Jacobian 0.7。尺寸使用模型坐标单位；PCB 和器件的工作面须沿全局 Z。
+芯片组件名为 `<device>-R-<material>` 或 `<device>-I-<material>`，同批器件基名须唯一。`--chips` 接收 UTF-8 JSON **文件路径**，不是内联 JSON；`examples/chips.json` 展示行格式，`package` 是信息字段，焊盘形状由几何识别。默认 PCB/芯片/焊点尺寸为 0.25/0.4/0.07，PCB/芯片本体各 3 层，Jacobian 0.7。尺寸使用模型坐标单位；PCB 和器件的工作面须沿全局 Z。
 
 ```powershell
 pcbmesh inspect --input C:\models\board.hm --components PCB-R-PCB343,U1-R-CHIP --wait
@@ -43,9 +43,9 @@ pcbmesh retry <job_id> --confirmed --wait
 pcbmesh check --input C:\models\board-mesh.hm --wait
 ```
 
-`split` 输出含 `__PCBMesh_WORK_<PCB-ID>` 的几何工作副本；`surface` 输入该 HM 并输出工作面网格；`volume` 输入面阶段 HM，沿板厚生成本体/膜/集合并移除工作副本。每一步均以新的 HM 为成果，后一步重新 plan。`chips` 可先生成焊点，`board` 再处理主板。`delete_silkscreen` 使用显式 `line_ids`，仅接受自由线；`delete_chip_mesh` 使用同一芯片行表，清理所有材料的相关单元和集合，保留组件。清理也通过 plan/run。
+`split` 输出含 `__PCBMesh_WORK_<PCB-ID>` 的几何工作副本；`surface` 输入该 HM 并输出工作面网格；`volume` 输入面阶段 HM，沿板厚生成本体/膜/集合并移除工作副本。每一步均以新的 HM 为成果，后一步重新 plan。`chips` 可先生成焊点，`board` 再处理主板。`delete_silkscreen` 使用显式 `line_ids`，仅接受自由线；`delete_chip_mesh` 使用同一芯片行表，清理本体、膜、所有焊锡材料单元及相关 COAT/F0-HIS/MO 集合和接触面，保留组件、属性与几何。清理也通过 plan/run。
 
-面网格质量失败但已产生壳网格时，可显式使用 `surface --allow-face-pending` 发布诊断 HM。返回 `status=partial`、`meshing_status=face_pending`、`resume_stage=continue`，不会标记质量通过。人工修复该 HM 后，以同一主板/芯片行表重新 plan `stage=continue`，从 `__PCBMesh_WORK_<PCB>` 的 Quad4 面网格继续体网格；历史工作组件可用 `stage=cleanup_work` 清理。partial 不可 retry。
+面网格质量失败时，可显式使用 `surface --allow-face-pending` 记录 `status=partial`、`meshing_status=face_pending`、`required_input_state="input HM must contain __PCBMesh_WORK_<board> surface mesh"`，但不会发布或返回诊断 HM。失败结果只返回最近一个已验收的上一步 HM（无则原输入）并清理中间文件。调用方必须自行提供包含 `__PCBMesh_WORK_<board>` 组件及其所需 Quad4 源面网格的修复 HM，再重新 plan `stage=continue`；历史工作组件可用 `stage=cleanup_work` 清理。partial 不可 retry。
 
 复用与替换进入计划指纹，适用于以下场景：
 
@@ -60,7 +60,7 @@ pcbmesh plan --input C:\models\board.hm --board PCB-R-PCB343 --chips examples/ch
 
 `reuse_chip_mesh` 适用于 all/chips，`replace_pcb_mesh` 适用于 all/board/volume；`native.operations` 说明哪些对象被生成、复用或替换。已有非目标引用必须仍然有效；替换不能静默丢失用户的节点/单元集合引用。原脚本功能对应表见 `docs/PCB-TCL-COVERAGE.md`。
 
-`run` 不带 `--wait` 返回 queued/job_id；worker 独立运行。结果可以重复读取，日志和冻结输入保留，重试完整重跑而不复用 Tcl 会话缓存。输入/代码变化需要新计划，已有输出拒绝覆盖。
+`run` 不带 `--wait` 返回 queued/job_id；worker 独立运行。结果可以重复读取，但终态后冻结输入、日志和中间文件全部清理；重试从原始 HM 完整重跑，不复用 Tcl 会话缓存。输入/代码变化需要新计划，已有输出拒绝覆盖。
 
 ## Agent、SKILL、MCP、插件
 

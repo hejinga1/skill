@@ -1,4 +1,4 @@
-# Configure the licensed HyperMesh launch file after installation/migration.
+# Configure the HyperMesh launch file after installation/migration.
 # Call override > ENVELOPEMESH_HYPERMESH_PATH > this file.
 [software]
 hypermesh_path = ""

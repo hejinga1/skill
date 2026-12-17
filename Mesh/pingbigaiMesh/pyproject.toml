@@ -22,11 +22,11 @@ pingbigaimesh-mcp = "pingbigaimesh.mcp_server:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-pingbigaimesh = ["native/*.tcl", "native/*.json"]
+pingbigaimesh = ["native/*.tcl", "native/*.json", "native/source/*.tcl"]
 
 [tool.setuptools.data-files]
 "share/pingbigaimesh-bridge" = ["README.md", "SKILL.md", "config.toml", "CHANGELOG.md", "mcp.connection.example.json"]
-"share/pingbigaimesh-bridge/docs" = ["docs/INTEGRATION.md", "docs/VERIFICATION.md"]
+"share/pingbigaimesh-bridge/docs" = ["docs/INTEGRATION.md", "docs/VERIFICATION.md", "docs/GITLAB.md"]
 "share/pingbigaimesh-bridge/plugins" = ["integrations/plugins/manifest.json"]
 "share/pingbigaimesh-bridge/plugins/hermes" = ["integrations/hermes/adapter/__init__.py", "integrations/hermes/adapter/plugin.yaml"]
 "share/pingbigaimesh-bridge/scripts" = ["scripts/export-mcp.py", "scripts/install-plugin.py", "scripts/verify-native.py"]

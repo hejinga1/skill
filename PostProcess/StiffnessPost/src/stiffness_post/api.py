@@ -5,15 +5,17 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 import uuid
+import psutil
 
 from .config import Config
-from . import core, checkpoint
+from . import core, checkpoint, delivery
 from .executor import code_digest, digest, REPORTS
 from .store import Store, TERMINAL, startup_expired, terminal_receipt
-from .util import atomic_json, hidden_process, process_identity
+from .util import atomic_json, hidden_process, process_identity, worker_exited, job_lock
 
 
 PLAN_FIELDS = {"plan_id", "kind", "inputs", "output_dir", "parameters", "selections", "units",
@@ -39,12 +41,15 @@ class API:
 
     def call(self, name, arguments=None):
         name = name.removeprefix('stiffness_')
-        from .contracts import TOOLS, validate
+        from .contracts import SCOPE, TOOLS, validate
         try:
             args = validate(name, {} if arguments is None else arguments)
             if name == "runtime_info":
                 return envelope(name, True, "configured" if self.config.abaqus_executable else "needs_configuration",
-                    {"units": dict(core.UNITS), "config": self.config.dump(), "native_verified": False, "tools": len(TOOLS)})
+                    {"units": dict(core.UNITS), "config": self.config.dump(), "native_verified": False, "tools": len(TOOLS),
+                     "scope": SCOPE, "gui_allowed": False,
+                     "result_extensions": sorted(delivery.RESULT_EXTENSIONS),
+                     "temporary_files": "delete_on_every_terminal_state"})
             if name == "inspect_odb":
                 self.config.native_ready()
                 inputs = self._inputs(args["input_files"])
@@ -57,6 +62,8 @@ class API:
                 inputs = result["items"]
                 if any(not item.get("success") for item in inputs):
                     raise ValueError("Inspect all inputs successfully before planning")
+                for item in inputs:
+                    core.require_odb_validation(item['inspection'].get('result_validation'))
                 original_params = job['request']['parameters']
                 params = core.parameters({**original_params, **args["parameters"]})
                 if not args['selections'] and any(params[key] != original_params[key] for key in ('node_set','displacement_node_set','step_name')):
@@ -69,19 +76,10 @@ class API:
             if name == "plan_reports":
                 job = self._observe(args["source_job_id"])
                 checkpoint.source_ready(job)
-                if not job['result'] or not job['result'].get('results_path'):
-                    raise ValueError('Use registered numerical results for report rebuilding')
-                path = Path(job["result"]["results_path"])
-                if digest(path) != job['result'].get('results_sha256'):
-                    raise ValueError('Registered numerical results changed; report rebuilding is refused')
-                media = {}
-                for item in job['result'].get('items',[]):
-                    media.update(item.get('media_sha256',{}))
-                if any(digest(location) != expected for location,expected in media.items()):
-                    raise ValueError('Registered animation changed; report rebuilding is refused')
-                saved_parameters = core.parameters(json.loads(path.read_text(encoding='utf-8'))['parameters'])
+                body = checkpoint.results(job)
+                saved_parameters = core.parameters(body['parameters'])
                 plan = self._plan("reports", [], args["output_dir"], saved_parameters, [],
-                                  {"job_id": job['id'], "path": str(path), "sha256": digest(path), "media_sha256": media})
+                                  checkpoint.source_manifest(job))
                 return envelope(name, True, "planned", {"plan": plan})
             if name in {"run_analysis", "run_reports"}:
                 if args["confirmed"] is not True:
@@ -96,19 +94,39 @@ class API:
                     raise ValueError('Explicit confirmation required before owned-process recovery')
                 if job['status'] not in TERMINAL:
                     raise ValueError('Cancel/finish the active worker before recovery')
-                if (job['result'] or {}).get('cleanup_required'):
+                if ((job['result'] or {}).get('cleanup_required')
+                        or (job['result'] or {}).get('intermediate_files') != 'cleaned'):
                     from .worker import recover
                     from .util import file_lock
                     with file_lock(Path(self.config.runtime_directory)/'native.lock',self.config.timeout_seconds):
-                        recover(job['request']['directory'])
-                        result=dict(job['result']);result['cleanup_required']=False
-                        atomic_json(Path(job['request']['directory'])/'result.json',result)
-                        self.store.finish(job['id'],result)
+                        with job_lock(self.config.runtime_directory, job['id'], self.config.timeout_seconds):
+                            job = self.store.get(job['id'])
+                            if job['status'] not in TERMINAL:
+                                raise ValueError('The worker is still active')
+                            result = dict(job.get('result') or {})
+                            if result.get('intermediate_files') != 'cleaned' or result.get('cleanup_required'):
+                                if (job.get('owner_pid') or job['status'] == 'cancelled') and not worker_exited(job, process_identity, startup_expired):
+                                    raise ValueError('The worker is still active or its exit cannot be proved')
+                                if result.get('cleanup_required'):
+                                    recover(job['request']['directory'], job=job)
+                                result['cleanup_required'] = False
+                                result = delivery.prepare_result(job, result)
+                                self.store.save_result(job['id'], result)
+                                result = delivery.finalize_result(job, result)
+                                if Path(job['request']['directory']).exists():
+                                    atomic_json(Path(job['request']['directory'])/'result.json',result)
+                                self.store.finish(job['id'],result)
+                                if result.get('cleanup_required'):
+                                    raise RuntimeError(result.get('cleanup_error', 'Task file cleanup is still required'))
                 return envelope(name,True,'recovered',{'job_id':job['id'],'cleanup_required':False})
             if name in {"job_status", "job_result", "job_log", "cancel_job"}:
                 job = self._observe(args["job_id"])
                 if name == "cancel_job":
-                    return envelope(name, True, "requested", {"cancel_requested": self.store.cancel(job["id"]), "job_id": job["id"]})
+                    requested = self.store.cancel(job["id"])
+                    job = self._observe(job['id'])
+                    return envelope(name, True, "requested", {"cancel_requested": requested, "job_id": job["id"],
+                        "cleanup_complete": (job.get('result') or {}).get('intermediate_files') == 'cleaned',
+                        "completion_requires": "job_result.data.result.intermediate_files=cleaned"})
                 if name == "job_log":
                     folder = Path(job["request"]["directory"])
                     logs = {}
@@ -117,9 +135,9 @@ class API:
                             stream.seek(max(0, path.stat().st_size - 512000))
                             logs[str(path.relative_to(folder))] = '\n'.join(stream.read().decode('utf-8', 'replace').splitlines()[-args["lines"]:])
                     return envelope(name, True, "read", {"logs": logs})
-                return envelope(name, True, job["status"], {"job_id": job["id"], "result": job["result"]})
+                return envelope(name, True, job["status"], {"job_id": job["id"], "result": delivery.public_result(job["result"])})
             raise ValueError("Unknown operation")
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, sqlite3.Error) as exc:
             return envelope(name, False, "failed", error={"code": getattr(exc, "code", "REQUEST_FAILED"), "message": str(exc)})
 
     def _inputs(self, paths):
@@ -142,11 +160,39 @@ class API:
     def _observe(self, identifier):
         if not isinstance(identifier, str) or len(identifier) != 24 or any(c not in '0123456789abcdef' for c in identifier):
             raise ValueError("Invalid job ID")
+        self.store.get(identifier)
+        with job_lock(self.config.runtime_directory, identifier, self.config.timeout_seconds):
+            return self._observe_locked(identifier)
+
+    def _observe_locked(self, identifier):
         job = self.store.get(identifier)
-        dead = (job['owner_pid'] and process_identity(job['owner_pid']) != job['owner_identity']) or (not job['owner_pid'] and startup_expired(job))
+        dead = worker_exited(job, process_identity, startup_expired)
+        if (job['status'] == 'cancelled'
+                and (job.get('result') or {}).get('intermediate_files') != 'cleaned'):
+            if dead:
+                value = {**(checkpoint.load(job) or {}), **(job.get('result') or {}),
+                         'job_id': identifier, 'status': 'cancelled', 'success': False}
+                try:
+                    value = delivery.prepare_result(job, value)
+                    value['cleanup_required'] = False
+                    self.store.save_result(identifier, value)
+                    value = delivery.finalize_result(job, value)
+                except (OSError, ValueError, KeyError, TypeError) as exc:
+                    value.update(cleanup_required=True, intermediate_files='cleanup_required', cleanup_error=str(exc))
+                self.store.save_result(identifier, value)
+                self.store.finish(identifier, value)
+                job = self.store.get(identifier)
+            else:
+                job['result'] = {**(job.get('result') or {}), 'intermediate_files': 'cleanup_pending'}
         if job["status"] in {"queued", "running"} and dead:
             value = terminal_receipt(job)
+            if value is None and (job.get('result') or {}).get('intermediate_files'):
+                value = job['result']
             if value is not None:
+                if value.get('intermediate_files') != 'cleaned' and not value.get('cleanup_required'):
+                    value = delivery.prepare_result(job, value)
+                    self.store.save_result(identifier, value)
+                    value = delivery.finalize_result(job, value)
                 self.store.finish(identifier,value)
             else:
                 saved = checkpoint.load(job) or {}
@@ -160,20 +206,34 @@ class API:
         return job
 
     def _submit(self, operation, request):
+        from .contracts import OutOfScopeError
+        if operation not in {'inspect', 'analysis', 'reports'}:
+            raise OutOfScopeError('Only three-point-bending post-processing jobs are accepted')
         identifier = uuid.uuid4().hex[:24]
         directory = Path(self.config.runtime_directory) / "jobs" / identifier
         directory.mkdir(parents=True, exist_ok=False)
         request = {**request, "directory": str(directory), "code_sha256": code_digest()}
-        atomic_json(directory / "request.json", request)
-        self.store.create(identifier, operation, request, self.config.dump())
+        try:
+            atomic_json(directory / "request.json", request)
+            self.store.create(identifier, operation, request, self.config.dump())
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            job = {'id': identifier, 'operation': operation, 'request': request, 'config': self.config.dump()}
+            result = delivery.finalize_result(job, {'job_id': identifier, 'status': 'failed', 'success': False})
+            if result.get('cleanup_required'):
+                raise RuntimeError('Worker preparation failed; cleanup blocked: ' + result['cleanup_error']) from exc
+            raise
         env = __import__('os').environ.copy()
+        env['PYTHONDONTWRITEBYTECODE'] = '1'
         env['PYTHONPATH'] = str(Path(__file__).resolve().parent.parent) + __import__('os').pathsep + env.get('PYTHONPATH', '')
         try:
-            with (directory / "worker.log").open("ab") as log:
-                process = subprocess.Popen([sys.executable, "-m", "stiffness_post.worker", "--runtime", self.config.runtime_directory, "--job-id", identifier],
-                                           stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, cwd=directory, env=env, **hidden_process(detached=True))
+            process = subprocess.Popen([sys.executable, "-B", "-m", "stiffness_post.worker", "--runtime", self.config.runtime_directory, "--job-id", identifier],
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,
+                                       cwd=self.config.runtime_directory, env=env, **hidden_process(detached=True))
         except OSError as exc:
-            self.store.finish(identifier, {'job_id':identifier,'status':'failed','success':False,'error':'Worker start failed: '+str(exc)})
+            job = self.store.get(identifier)
+            result = delivery.finalize_result(job, {'job_id':identifier,'status':'failed','success':False,
+                                                   'error':'Worker start failed: '+str(exc)})
+            self.store.finish(identifier, result)
             raise
         identity = process_identity(process.pid)
         if identity:
@@ -238,17 +298,8 @@ class API:
         if kind == 'reports':
             source_job = self._observe(plan['source_results']['job_id'])
             checkpoint.source_ready(source_job)
-            if not source_job['result'] or source_job['result'].get('results_path') != plan['source_results']['path']:
-                raise ValueError('Report source is not the registered numerical result')
-            if source_job['result'].get('results_sha256') != plan['source_results']['sha256']:
-                raise ValueError('Report source digest differs from the committed numerical result')
-            expected_media = {}
-            for item in source_job['result'].get('items',[]):
-                expected_media.update(item.get('media_sha256',{}))
-            if plan['source_results'].get('media_sha256') != expected_media or any(digest(path) != value for path,value in expected_media.items()):
-                raise ValueError('Committed animation media changed')
-            if not plan['source_results'] or digest(plan['source_results']['path']) != plan['source_results']['sha256']:
-                raise ValueError("Saved numerical/report source changed")
+            if checkpoint.source_manifest(source_job) != plan['source_results']:
+                raise ValueError('Report source differs from the registered numerical data or media')
         if len(plan['inputs']) != len(plan['selections']):
             raise ValueError("Missing per-input selections")
         return json.loads(json.dumps(plan))

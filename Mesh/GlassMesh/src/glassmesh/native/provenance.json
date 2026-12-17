@@ -1,9 +1,11 @@
 {
   "algorithm": "Glassmesh source-synchronized headless core",
-  "algorithm_sha256": "e26be2d3f976d347fef0c247a10a06049dc673e25eec20d9303a702eb6088c89",
+  "algorithm_sha256": "56116e2246bea612147e65d8e8ea06446cdabe7cf329bbd0a47ad76463bbe200",
   "upstream_filename": "Glassmesh.tcl",
   "upstream_sha256": "01a67f198008f0a8b893548fd816dd91c8809b7515901db14f36dda92a6b2c26",
-  "extraction": "Headless source-synchronized core from Glassmesh.tcl: nine-grid split, seam suppression, secondary 9-to-17 split, corner/notch hardpoints, surface meshing, corner Mapping, shell projection, Hex8 extrusion, 14 sets and final audit. Manual recovery helpers remain internal; GUI/Tk selection, save dialog, panel and auto-launch are removed. Portable adaptation resolves the installed HyperMesh Abaqus template at runtime and accepts either a template file or directory.",
+  "extraction": "The user-designated Glassmesh.tcl mesh procedure names, arguments and bodies are retained verbatim. The headless run calls generateGlassMesh, whose original order is partitionGlass, addCornerHardPoints, meshGlassFaces and finishGlassMesh. The driver reproduces the automatic button's pre-mesh save and single withPerfOptions wrapper, and selects the requested component through the original normalizeGlassCompName procedure. GUI pickers/panel/save callbacks are excluded. Protocol, isolated HM delivery, independent acceptance and cleanup are external adapters; prepareSetTemplate retains the source's actual-file check.",
+  "source_contract": "source_contract.json",
+  "mesh_procedures_verbatim": 212,
   "portable_scope": "Single uncut unmeshed solid; automatic end-to-end pipeline only",
   "upstream_features_included": [
     "secondary 9-to-17 split",
@@ -16,7 +18,7 @@
     "bandPolicy forceSkip/forceStrict override",
     "face classification and pairing diagnostic reports"
   ],
-  "parameter_default_note": "Upstream cornerArcFactor defaults to 1.1; the portable plan contract keeps its existing 1.2 default and passes it to the core.",
+  "parameter_default_note": "The public plan and source namespace/reset defaults all use the original cornerArcFactor value 1.1; no compatibility override to 1.2 is applied.",
   "skill_capability_mapping": "SKILL.md",
   "native_target": "Windows HyperMesh 2020",
   "generated_element_type": "Hex8",

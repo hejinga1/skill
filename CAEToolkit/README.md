@@ -4,7 +4,7 @@
 
 ## 已接入项目
 
-`geom-clean`、`tet-mesh-opt`、`glassmesh`、`threebar`、`hpcbridge`、`stiffness-post`、`hypermesh-expert`。各项目保持独立，统一层不复制算法。
+`geom-clean`、`tet-mesh-opt`、`glassmesh`、`pingbigaimesh`、`envelopemesh`、`screwmesh`、`pcbmesh`、`fpcmesh`、`threebar`、`hpcbridge`、`stiffness-post`、`hypermesh-expert`。各项目保持独立，统一层不复制算法。
 
 ## 安装
 
@@ -44,7 +44,7 @@ python -m cae_toolkit.skills build --all
 python scripts/build_release.py
 ```
 
-Skill 唯一维护源为 `skills/`。支持内容模块、支持脚本、独立注册和 Multica 容量校验。完整发行包包含统一层、七个源码项目和 8 个 Skill ZIP，并生成 SHA-256 清单。详见 [扩展指南](docs/EXTENDING.md)。
+Skill 唯一维护源为 `skills/`。支持内容模块、支持脚本、独立注册和 Multica 容量校验。完整发行包包含统一层、十二个源码项目和 13 个统一 Skill ZIP，并生成 SHA-256 清单。详见 [扩展指南](docs/EXTENDING.md)。
 
 ## MCP
 

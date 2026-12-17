@@ -8,7 +8,7 @@
 
 保留原 `fpcmesh.tcl` 无 UI 算法：薄壁料厚识别 → 复制实体到 `tempfpc` 工作区并只保留上表面 → 内部连接线/圆弧硬点 → 逐面 tria→quad→质量优化 → 按料厚 `*elemoffset` 拉伸 Hex8 并放回原实体组件。原文件摘要与抽取说明见 `src/fpcmesh/native/provenance.json`。
 
-- Windows、Python 3.11+、有许可证的 HyperMesh 2020 / hmbatch.exe。
+- Windows、Python 3.11+、HyperMesh 2020 / hmbatch.exe。
 - 输入为含薄壁实体的 `.hm`；目标组件必须有实体、且当前没有单元。
 - 不支持 STEP 导入、几何修复、SimLab 或求解提交。
 - 尺寸遵循模型原坐标单位，不推断或强制转换为毫米。

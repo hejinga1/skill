@@ -1,0 +1,39 @@
+{
+  "source_file": "SolidMixedMesh.tcl",
+  "source_sha256": "57b6e5740fe066cbb1b10730aa187d8462fb93a7f3ab09e556f0239e98111c0e",
+  "dependency_file": "model_transaction.tcl",
+  "dependency_sha256": "a838c53be9b022c232ffaae251371fbd6139e2e899177626566142c6fe6733c0",
+  "core_files": [
+    "source/SolidMixedMesh.tcl",
+    "model_transaction.tcl"
+  ],
+  "procedure_count": 47,
+  "procedures_sha256": "f68365f3985e868525a19f4b9c19f78ba7f1637d1e09fcfeadee8ea917bb39f5",
+  "dependency_procedure_count": 10,
+  "dependency_procedures_sha256": "73297d179278301ca7eb758818c601a7e9e59b8db3a0ae3a73b4ab46ce74672a",
+  "entrypoint": "::SolidMixedMesh::GenerateCore",
+  "transaction_entrypoint": "::SolidMixedMesh::Generate",
+  "gui_excluded": [
+    "::SolidMixedMesh::Notify",
+    "::SolidMixedMesh::HostAvailable",
+    "::SolidMixedMesh::Pick",
+    "::SolidMixedMesh::Refresh",
+    "::SolidMixedMesh::ChangeMode",
+    "::SolidMixedMesh::SelectTargets",
+    "::SolidMixedMesh::Clear",
+    "::SolidMixedMesh::Parameters",
+    "::SolidMixedMesh::Close",
+    "::SolidMixedMesh::Reset",
+    "::SolidMixedMesh::Build",
+    "::SolidMixedMesh::Run"
+  ],
+  "default_parameters": {
+    "mesh_size": 0.5,
+    "mesh_min_size": 0.05,
+    "jacobian": 0.7,
+    "solder_height": 0.05,
+    "thickness_layers": 1,
+    "side": "FRONT"
+  },
+  "policy": "The designated SolidMixedMesh.tcl and model_transaction.tcl are vendored byte-for-byte. The adapter sets NoGui=1 and calls the original GenerateCore procedure; it does not rewrite meshing, node merge, volume offset, solder, replacement or cleanup algorithms. Pending surface quality is reported by the outer adapter without publishing a diagnostic HM."
+}

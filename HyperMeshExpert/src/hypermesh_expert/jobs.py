@@ -13,6 +13,7 @@ import re
 import secrets
 import shutil
 from datetime import datetime, timezone
+import subprocess
 
 from .config import load_config
 from .plan import verify_frozen, verify_plan_sha
@@ -71,6 +72,69 @@ def _valid_timestamp(value):
     except ValueError:
         return False
     return True
+
+
+def _process_identity(pid):
+    """Return an identity or confirmed absence; raise if the query is uncertain."""
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        raise OSError('Invalid process ID')
+    if os.name == 'nt':
+        # CreationTime identifies the process instance, not a later PID reuse.
+        result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+                                 "$ErrorActionPreference = 'Stop'; "
+                                 "$p = Get-CimInstance Win32_Process -Filter 'ProcessId=%d' -ErrorAction Stop; "
+                                 "if ($null -eq $p) { Write-Output '__absent__'; exit 0 }; "
+                                 "if ($null -eq $p.CreationDate) { throw 'Missing process creation time' }; "
+                                 "$p.CreationDate.ToUniversalTime().ToString('o')" % pid],
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                text=True, encoding='utf-8', errors='replace',
+                                timeout=10, check=False,
+                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        value = result.stdout.strip()
+        if result.returncode != 0 or not value:
+            raise OSError('Process identity query failed; process exit is unconfirmed')
+        return None if value == '__absent__' else value
+    try:
+        raw = Path('/proc') / str(pid) / 'stat'
+        fields = raw.read_text(encoding='ascii').rsplit(')', 1)[1].split()
+        return 'linux-proc-start:' + fields[19]
+    except (OSError, IndexError, UnicodeError):
+        try:
+            result = subprocess.run(['ps', '-p', str(pid), '-o', 'lstart='],
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    text=True, encoding='utf-8', errors='replace',
+                                    timeout=5, check=False)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise OSError('Process identity query failed') from exc
+        value = result.stdout.strip()
+        if result.returncode == 0 and value:
+            return 'ps-start:' + value
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return None
+        except OSError as exc:
+            raise OSError('Process exit could not be confirmed') from exc
+        raise OSError('Live process identity could not be queried')
+
+
+def _lock_state(owner):
+    if not isinstance(owner, dict) or not isinstance(owner.get('job_id'), str) or not owner['job_id']:
+        return 'unknown'
+    identity = owner.get('process_identity')
+    try:
+        current = _process_identity(owner.get('pid'))
+    except (OSError, subprocess.SubprocessError):
+        return 'unknown'
+    if current is None:
+        return 'stale'
+    if identity is not None and identity == current:
+        return 'active'
+    # Legacy records lack an identity. Require the recorded start time to agree
+    # with the current process before treating a PID-only owner as active.
+    if identity is None and owner.get('pid') == os.getpid():
+        return 'active'
+    return 'unknown'
 
 
 class JobStore:
@@ -149,11 +213,24 @@ class JobStore:
 
     def acquire_lock(self, job_id):
         try:
-            self.lock_dir.mkdir()
+            self.lock_dir.mkdir(parents=True)
         except FileExistsError:
-            return False, self.lock_owner()
-        owner = {'job_id': job_id, 'pid': os.getpid(), 'started_at': _now()}
-        _atomic_write_json(self.lock_dir / 'owner.json', owner)
+            owner = self.lock_owner()
+            if owner is not None:
+                owner = dict(owner)
+                owner['lock_state'] = _lock_state(owner)
+                owner['lock_stale'] = owner['lock_state'] == 'stale'
+            return False, owner
+        try:
+            identity = _process_identity(os.getpid())
+            if identity is None:
+                raise OSError('Lock owner identity could not be established')
+            owner = {'job_id': job_id, 'pid': os.getpid(), 'started_at': _now(),
+                     'process_identity': identity}
+            _atomic_write_json(self.lock_dir / 'owner.json', owner)
+        except Exception:
+            shutil.rmtree(self.lock_dir, ignore_errors=True)
+            raise
         return True, owner
 
     def lock_owner(self):
@@ -425,6 +502,15 @@ def break_lock(reason, confirm=False, config_path=None):
     if not store.lock_dir.exists():
         return _resp(False, 'no_lock', native_allowed=native)
     owner = store.lock_owner()
+    state = _lock_state(owner)
+    if state == 'active':
+        return _resp(False, 'lock_owner_active', native_allowed=native,
+                     lock_owner=owner,
+                     message='Lock owner is still alive; wait for it to finish instead of breaking the lock.')
+    if state == 'unknown':
+        return _resp(False, 'lock_owner_unknown', native_allowed=native,
+                     lock_owner=owner,
+                     message='Lock owner identity cannot be established; inspect the worker before recovery.')
     shutil.rmtree(store.lock_dir)
     store.log_event('lock_broken', (owner or {}).get('job_id'), None,
                     {'reason': reason, 'owner': owner})

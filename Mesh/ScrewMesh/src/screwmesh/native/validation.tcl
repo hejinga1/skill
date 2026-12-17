@@ -45,14 +45,18 @@ proc ::ScrewBridge::findComponent {name} {
     return [lindex $matches 0]
 }
 proc ::ScrewBridge::canonical {type} {
-    switch -- $type {
-        components {return comps}
-        elements {return elems}
-        surfaces {return surfs}
-        materials {return mats}
-        properties {return props}
-        assemblies {return assems}
-        default {return $type}
+    switch -- [string tolower $type] {
+        component - components - comps {return comps}
+        element - elements - elems {return elems}
+        surface - surfaces - surfs {return surfs}
+        material - materials - mats {return mats}
+        property - properties - props {return props}
+        assembly - assemblies - assems {return assems}
+        node - nodes {return nodes}
+        line - lines {return lines}
+        point - points {return points}
+        solid - solids {return solids}
+        default {return [string tolower $type]}
     }
 }
 proc ::ScrewBridge::refs {type id} {
@@ -118,7 +122,7 @@ proc ::ScrewBridge::checkRecords {records} {
         }
     }
 }
-proc ::ScrewBridge::checkAdditions {initial final allowedList} {
+proc ::ScrewBridge::checkAdditions {initial final allowedList {allowedEntities {}}} {
     set allowedElems {}
     foreach eid $allowedList {dict set allowedElems $eid 1}
     set allowedNodes {}
@@ -132,6 +136,7 @@ proc ::ScrewBridge::checkAdditions {initial final allowedList} {
             if {[dict exists $original $id]} {continue}
             if {$type eq "elems" && [dict exists $allowedElems $id]} {continue}
             if {$type eq "nodes" && [dict exists $allowedNodes $id]} {continue}
+            if {[dict exists $allowedEntities $type $id] && [dict get $allowedEntities $type $id] eq [dict get $items $id]} {continue}
             error "unexpected new entity $type/$id"
         }
     }
@@ -173,7 +178,10 @@ proc ::ScrewBridge::validateStructureTet {baseline} {
         lappend rows "\{\"component\":[quote $name],\"elements\":$count\}"
     }
     set final [snapshot]
-    checkAdditions [dict get $expected initial] $final $allElements
+    if {[dict exists $expected final]} {checkRecords [dict get $expected final]}
+    set allowedEntities {}
+    if {[dict exists $expected allowed_entities]} {set allowedEntities [dict get $expected allowed_entities]}
+    checkAdditions [dict get $expected initial] $final $allElements $allowedEntities
     return "\{\"success\":true,\"quality_passed\":true,\"structure_passed\":true,\"preservation_passed\":true,\"reload_passed\":true,\"elements\":[llength $allElements],\"components\":\[[join $rows ,]\]\}"
 }
 

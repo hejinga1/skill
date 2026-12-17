@@ -25,7 +25,8 @@ class Store:
         self.root.mkdir(parents=True, exist_ok=True)
         self.path = self.root / "jobs.sqlite3"
         with self.connection() as conn:
-            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA journal_mode=DELETE")
+            conn.execute("PRAGMA synchronous=FULL")
             conn.execute("""CREATE TABLE IF NOT EXISTS jobs (
                 id TEXT PRIMARY KEY, operation TEXT NOT NULL, status TEXT NOT NULL,
                 created TEXT NOT NULL, updated TEXT NOT NULL, cancel INTEGER NOT NULL DEFAULT 0,
@@ -77,6 +78,8 @@ class Store:
                                      (pid, identity, now(), job_id)).rowcount)
 
     def set_owner(self, job_id, pid, identity):
+        if not identity:
+            return
         with self.connection() as conn:
             conn.execute("UPDATE jobs SET owner_pid=?,owner_identity=?,updated=? WHERE id=? AND status='queued' AND owner_pid=0",
                          (pid, identity, now(), job_id))

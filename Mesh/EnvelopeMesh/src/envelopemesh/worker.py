@@ -9,6 +9,7 @@ from pathlib import Path
 from .config import Config
 from .contracts import envelope
 from .core import digest
+from .delivery import apply_delivery_contract, cleanup_job, save_trusted_model, finish_terminal_job, recover_completed_result, write_final_publication, clear_final_publication
 from .executor import Executor, NativeError, code_digest, publish_model, recover_native
 from .store import Store, startup_expired
 from .util import atomic_json, file_lock, process_identity
@@ -23,11 +24,27 @@ def reap_orphans(store, current):
         abandoned = not job["owner_pid"] and startup_expired(job)
         if not pending and not (job["status"] in {"queued", "running", "interrupted"} and (dead or abandoned)):
             continue
-        recover_native(job["request"]["job_directory"])
-        result = job["result"] or envelope(success=False, status="interrupted", job_id=job["id"], error_code="WORKER_INTERRUPTED")
-        result["cleanup_required"] = False
-        atomic_json(Path(job["request"]["job_directory"]) / "result.json", result)
+        directory = Path(job["request"]["job_directory"])
+        recover_native(directory)
+        result = job.get("result")
+        if not isinstance(result, dict) or result.get("status") == "interrupted":
+            result = recover_completed_result(job["id"], job["request"]["plan"], directory) or result
+        if not isinstance(result, dict):
+            result = envelope(success=False, status="interrupted", job_id=job["id"], error_code="WORKER_INTERRUPTED")
+        result = apply_delivery_contract(result, job["request"]["plan"], job_directory=directory)
+        result.update(cleanup_required=True, intermediate_files="cleanup_required")
         store.finish(job["id"], result)
+        if "delivery_error" in result:
+            continue
+        try:
+            cleanup_job(directory)
+        except OSError as exc:
+            result.update(cleanup_required=True, error_code="CLEANUP_FAILED",
+                          error=f"Failed to delete intermediate files: {exc}", intermediate_files="cleanup_required")
+            store.finish(job["id"], result)
+        else:
+            result.update(cleanup_required=False, intermediate_files="cleaned")
+            store.finish(job["id"], result)
 
 
 def execute_job(store, job, executor_factory=Executor):
@@ -89,13 +106,24 @@ def execute_job(store, job, executor_factory=Executor):
         if validation.get("success") is not True or any(validation.get(key) is not True for key in required):
             return envelope(success=False, status="failed", job_id=job["id"], meshing_status="passed",
                             validation_status="failed", validation_passed=False, validation=validation, solver_ready=False)
-        output_sha = publish_model(working, plan["output_path"])
         if native.get("meshing_status") == "partial":
-            return envelope(success=True, status="partial", job_id=job["id"], meshing_status="partial",
+            return apply_delivery_contract(envelope(success=False, status="partial", job_id=job["id"], meshing_status="partial",
                             validation_status="passed_for_successful_targets", validation_passed=True,
-                            partial=True, output_path=plan["output_path"], output_sha256=output_sha,
-                            input_sha256=plan["input_sha256"], code_sha256=plan["code_sha256"],
-                            native=native, validation=validation, solver_ready=False)
+                            partial=True, input_sha256=plan["input_sha256"], code_sha256=plan["code_sha256"],
+                            native=native, validation=validation, solver_ready=False,
+                            error_code="PARTIAL_TARGETS_FAILED", error="One or more targets failed; returning the previous trusted HM"), plan)
+        snapshot = save_trusted_model(directory, working, "mesh", validation, expected_sha256=working_sha)
+        accepted = directory / snapshot["path"]
+        if cancelled():
+            raise NativeError("CANCELLED", "Cancelled before final publication")
+        write_final_publication(job["id"], plan["output_path"], snapshot["sha256"], directory)
+        try:
+            output_sha = publish_model(accepted, plan["output_path"],
+                expected_input_sha256=plan["input_sha256"], expected_mesh_sha256=snapshot["sha256"],
+                job_directory=directory, cancelled=cancelled)
+        except BaseException:
+            clear_final_publication(directory)
+            raise
         return envelope(success=True, status="completed", job_id=job["id"], meshing_status="passed",
                         validation_status="passed", validation_passed=True, solver_ready=False,
                         output_path=plan["output_path"], output_sha256=output_sha, input_sha256=plan["input_sha256"],
@@ -120,8 +148,11 @@ def main():
                           error_code=code, error=str(exc), meshing_status="not_completed", validation_status="not_passed",
                           validation_passed=False, solver_ready=False, cleanup_required=code == "PROCESS_CLEANUP_FAILED")
         print(f"{code}: {exc}", flush=True)
-    atomic_json(Path(job["request"]["job_directory"]) / "result.json", result)
-    store.finish(job["id"], result)
+    result = apply_delivery_contract(result, job["request"]["plan"], job_directory=job["request"]["job_directory"])
+    directory = Path(job["request"]["job_directory"])
+    atomic_json(directory / "result.json", result)
+    finish_terminal_job(store, {**job, "status": result["status"], "result": result},
+                        job["request"]["plan"], directory)
 
 
 if __name__ == "__main__":

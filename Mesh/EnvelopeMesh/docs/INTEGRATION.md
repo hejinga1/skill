@@ -23,7 +23,7 @@ MCP 启动：
 
 | 工具 | 契约 |
 | --- | --- |
-| envelopemesh_runtime_info | 配置/路径/版本，只读，不验证许可证 |
+| envelopemesh_runtime_info | 配置/路径/版本，只读，不检查软件许可证 |
 | envelopemesh_inspect | 原生只读检查冻结副本，返回真实组件/实体 ID、名称、数量与包围盒 |
 | envelopemesh_plan | 文件指纹/参数/新输出路径/目标模式校验；返回 plan，不启动 HyperMesh |
 | envelopemesh_run | 同一 plan + confirmed=true；返回 queued/job_id |
@@ -50,9 +50,9 @@ MCP 启动：
 3. `plan` 返回完整计划。展示输入、输出、参数、目标模式、可能失败和几何改动风险，取得针对该计划的明确确认。
 4. 调用 `run`，不得凭最初“包络”请求替用户自动确认。
 5. 查询结果：外层 `success` 表示查询成功，真正验收在嵌套 `result`。
-6. 只交付验收通过且明确输出路径的新模型；失败保留诊断日志，不自动改名或重试。
+6. 只交付验收通过且明确输出路径的新模型；失败返回最近一个已验收的上一步 HM（无则原输入），并清理全部中间文件，不自动改名或重试。
 
-部分成功：`allow_partial=true` 时逐目标执行并返回 `target_results`。失败目标的新增实体被清理；至少一个成功才发布 `status=partial`、`meshing_status=partial`、`validation_status=passed_for_successful_targets` 的 HM。`validation_passed=true` 仅表示成功目标通过独立重载，不表示全部请求目标通过。全部目标失败或清理失败不发布；partial 不可 retry。
+部分成功：`allow_partial=true` 时逐目标执行并返回 `target_results`。失败目标的新增实体被清理；只要存在失败目标，就不发布 partial HM，而是返回回退 HM。结果保留 `status=partial`、`meshing_status=partial`、`validation_status=passed_for_successful_targets`。`validation_passed=true` 仅表示成功目标通过独立重载，不表示全部请求目标通过。partial 不可 retry。
 
 计划摘要只检测计划变化，不是用户授权签名。计划变更、输入变更、代码变更或已有目标文件要求重新计划并确认。inspect/run/retry 是异步任务。
 
@@ -70,7 +70,7 @@ MCP 启动：
 
 ## 原生约束和结果边界
 
-Windows + HyperMesh 2020 + 许可证。runtime 必须是 ASCII 或有可用的 8.3 短路径别名。安装目录及模型路径用短路径/UTF-8 Tcl 参数传递，实际版本兼容性仍需原生测试。
+Windows + HyperMesh 2020。runtime 必须是 ASCII 或有可用的 8.3 短路径别名。安装目录及模型路径用短路径/UTF-8 Tcl 参数传递，实际版本兼容性仍需原生测试。
 
 输入必须包含可选为包络目标的几何；目标组件不得已有单元。尺寸遵循模型单位，不自动换算。输入或模型姿态不适用时应停止，不擅自修复/改名。
 

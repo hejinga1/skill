@@ -29,7 +29,7 @@ skills/my-workflow/
 
 ## 添加项目或插件
 
-- 新项目登记到外部 JSON 注册表，通过 `CAE_TOOLKIT_REGISTRY` 加载；格式见 `src/cae_toolkit/resources/projects.json`。
+- 新内置项目同时登记到根 `projects.toml`、`src/cae_toolkit/resources/projects.json`、`scripts/install_projects.py` 和 `scripts/build_release.py`；`profile=full` 会安装全部已登记项目。新外部项目仍可登记到外部 JSON 注册表，通过 `CAE_TOOLKIT_REGISTRY` 加载；格式见 `src/cae_toolkit/resources/projects.json`。
 - 独立 Python 插件放在 `plugins/<id>/`，包含 `plugin.toml` 和 `main.py`，通过 `cae plugin <id> -- ...` 调用。
 - Skill 支持脚本用于辅助 Agent，不应绕过核心的输入、确认和输出检查。
 

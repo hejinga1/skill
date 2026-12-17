@@ -1,4 +1,4 @@
-# Headless screw core extracted from Screwmesh.tcl. GUI panel, Savehm, pickers and the SimLab tets workflow removed; hex algorithm kept.
+# Headless screw core from the user-designated Screwmesh.tcl; meshing procedures are retained verbatim.
 namespace eval ::Screwmesh {
     variable ::Screwmesh::meshSize 0.5
     variable ::Screwmesh::meshMinSize 0.025

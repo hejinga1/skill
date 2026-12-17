@@ -45,14 +45,18 @@ proc ::FPCMeshBridge::findComponent {name} {
     return [lindex $matches 0]
 }
 proc ::FPCMeshBridge::canonical {type} {
-    switch -- $type {
-        components {return comps}
-        elements {return elems}
-        surfaces {return surfs}
-        materials {return mats}
-        properties {return props}
-        assemblies {return assems}
-        default {return $type}
+    switch -- [string tolower $type] {
+        component - components - comps {return comps}
+        element - elements - elems {return elems}
+        surface - surfaces - surfs {return surfs}
+        material - materials - mats {return mats}
+        property - properties - props {return props}
+        assembly - assemblies - assems {return assems}
+        node - nodes {return nodes}
+        line - lines {return lines}
+        point - points {return points}
+        solid - solids {return solids}
+        default {return [string tolower $type]}
     }
 }
 proc ::FPCMeshBridge::refs {type id} {

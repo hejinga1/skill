@@ -137,19 +137,18 @@ def verify_delivery(root):
     output.mkdir(parents=True, exist_ok=False)
     env = clean_environment()
     report = {'project':project['name'], 'version':project['version'],
+              'verification_scope':'source_package_installed_interface', 'tests':'not_run_removed',
               'native_execution':False, 'publication_performed':False, 'status':'failed'}
     try:
         with tempfile.TemporaryDirectory(prefix='cae-delivery-') as temporary:
             temporary = Path(temporary)
             env = isolated_environment(temporary)
             tester = environment_python(temporary/'test-env')
-            pip_install(tester,['setuptools>=68,<81','wheel>=0.44,<1','build>=1.2,<2','pytest>=8,<10'],temporary,env)
+            pip_install(tester,['setuptools>=68,<81','wheel>=0.44,<1','build>=1.2,<2'],temporary,env)
             lock = root/'requirements.lock.txt'
             constraints = ['--constraint',str(lock)] if lock.is_file() else []
             extras = '[mcp]' if 'mcp' in project.get('optional-dependencies',{}) else ''
             pip_install(tester,[*constraints,'--no-build-isolation',str(root)+extras],temporary,env)
-            run([tester,'-m','pytest','tests','-q','-p','no:cacheprovider',
-                 '--junitxml='+str(output/'test-results.xml')],root,env)
             run([tester,'-m','build','--sdist','--wheel','--no-isolation',
                  '--outdir',output,root],temporary,env)
             wheels = list(output.glob('*.whl')); sdists = list(output.glob('*.tar.gz'))

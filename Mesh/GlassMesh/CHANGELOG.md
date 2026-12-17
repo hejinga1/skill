@@ -1,13 +1,26 @@
 # Changelog
 
-## Unreleased
+## Unreleased — 指定原脚本对齐（2026-12-16）
+
+- 严格以用户指定 `PluginResourcePack/Mesh/Glassmesh.tcl` 为依据，212 个非 GUI 过程的名称、参数及函数体保持原样，新增 `source_contract.json` 聚合指纹回归检查。
+- run 直接调用原 `generateGlassMesh` 四步入口，不由适配器重写或重排 partition/硬点/面网格/实体步骤。
+- 默认圆弧系数恢复为原脚本 `1.1`，取消适配层的 `1.2` 默认覆盖；`prepareSetTemplate` 恢复原文件检查，并保留原命名规范 helper。
+- 外层仅保留协议、隔离 HM、保存/独立验收、失败回退与清理，不执行原 GUI 回调。
+- driver 复现原自动按钮的前置保存和单一 `withPerfOptions { generateGlassMesh }` 调用；组件选择后调用原 `normalizeGlassCompName`，预留对象在冻结副本内按原脚本逻辑处理。
+- 恢复 GlassMesh 专用的仅 HM 输入、新 HM 输出契约；发布临时文件改用 `glassmesh` 所有权标识，禁止覆盖源模型或已有输出。
+- queued 取消立即清理；中断任务先恢复所属进程再清理；所有终态删除任务目录，只保留计划指定的一个 HM 和 runtime 状态库/并发锁。
+- 同步项目和 CAEToolkit Skill、README、集成指南及 provenance；离线 244 项（242 passed、2 skipped），完整圆角玻璃正向验收仍待完成。
+
+
+## 此前本地适配记录（以下默认值/入口/模板策略已由上方约束替代）
 
 - 以原始 `Glassmesh.tcl` 为算法来源重建 headless `Glassmesh_core.tcl`：补齐二次 9→17 切割、角区 Mapping、最终审计和人工恢复 helper；移除 GUI/Tk 选择、保存、面板与自动启动入口。
 - driver 增加 `secondary_split` 阶段，按源脚本自动顺序执行；plan 的阶段列表同步更新。
 - 同步项目 Skill、CAEToolkit canonical Skill、README、集成指南与 provenance，明确“core 已包含”与“公共 API 已暴露”的区别。
 - 当前源同步 core 仅完成离线验证；旧 0.2.1 core 的 TX1120-LCM 实机验收记录不视为新 core 验收。
 - 复查修复：driver 自动从 HyperMesh 安装解析 Abaqus explicit 模板并生成作业临时 `hypermesh.ini`，core 接受模板文件或目录；独立重载新增 14 集合精确划分、无重复和涂层节点耦合验收。
-- plan 阶段提前校验精确组件名与 material 匹配，避免确认后才在原生预检失败。
+- plan 阶段提前校验精确组件名与 material 匹配，避免确认后才在原生预检失败（已由上方原脚本组件命名流程替代）。
+
 
 - 根据原始 `Glassmesh.tcl` 补齐 Skill 能力映射：自动/手动分阶段、二次 9→17 切割、人工面网格/冷重载恢复、角区 Mapping、`bandPolicy` 和诊断报告；明确当前 portable API 的暴露边界。
 - 同步项目 Skill、CAEToolkit canonical Skill、README、集成指南与 provenance，未把原脚本未暴露能力表述为 MCP 已支持。

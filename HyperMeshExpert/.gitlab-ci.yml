@@ -1,0 +1,14 @@
+# Source, package and installed-wheel verification. No native software or publishing.
+stages: [verify]
+
+verify-delivery:
+  stage: verify
+  tags: [windows, python]
+  timeout: 30m
+  script:
+    - python scripts/ci_verify.py
+  artifacts:
+    when: on_success
+    expire_in: 14 days
+    paths:
+      - dist/ci/

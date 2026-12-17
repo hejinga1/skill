@@ -1,6 +1,21 @@
 # Changelog
 
-## Unreleased
+## 原脚本对齐与默认层数（2026-12-17）
+
+- 公共 `head_layers` 默认改为 1，API 计划与 Tcl driver 均显式传入；原 Tcl 过程签名默认 2 及函数体保持不变。
+- 移除任意轴向/斜器件扩展，不提供 `adapt_oblique` 参数；严格沿用原脚本 ±Z 轴识别。
+- 真实 HyperMesh 端到端尚未验收，`native_end_to_end_verified=false` 保持。
+
+## Unreleased — 指定原脚本对齐（2026-12-16）
+
+- 严格以用户指定 `PluginResourcePack/Mesh/Screwmesh.tcl` 为依据，21 个非 GUI 过程的名称、参数及函数体保持原样，新增 `source_contract.json` 聚合指纹回归检查。
+- 撤销对原圆识别的拓扑改写，保留原 `nodecleartempmark`，不为适配测试更换算子。
+- 主流程一次调用原 `GenScrewAndHole` 完整选择列表，不再在适配器内分组改调另一入口。
+- `structure_tet` 调用原 `ScrewMesh`，保留固定 30 孔分段、原位 INP 交换和两次 `inpclean.bat`；外层只准备用户资源及完成 HM 交付/验收。
+- 取消当前入口对原导入组件的自行重映射，按原过程实际输出的精确快照独立验收。
+- 同步 Skill、README、集成指南、provenance 和 CAEToolkit 包装 Skill；离线 276 项（275 passed、1 skipped），原入口的真实模型验收仍待完成。
+
+## 此前本地适配记录（以下实现已由上方原入口替代）
 
 - 修正螺丝轴向说明为近似 ±Z（法向容差约 0.05）。
 - 修复 MCP/API 省略可选 `structure_component_names` 时的数组默认值缺陷。

@@ -2,8 +2,18 @@
 import copy
 
 
+SCOPE = 'three_point_bending_postprocessing'
+
+
+class OutOfScopeError(ValueError):
+    code = 'OUT_OF_SCOPE'
+
+
 def spec(name, properties, required=()):
-    return {"name": "stiffness_" + name, "description": name.replace('_', ' '),
+    descriptions = {'inspect_odb':'只读检查 ODB 求解状态、分析错误/警告和历史输出，诊断不明不准入',
+                    'plan_analysis':'仅使用通过 ODB 求解诊断检查的输入制定分析计划',
+                    'plan_reports':'仅使用带有效 ODB 诊断和绑定摘要的数值重建报告计划'}
+    return {"name": "stiffness_" + name, "description": '仅三杆弯仿真后处理；无 GUI；' + descriptions.get(name,name.replace('_', ' ')),
             "inputSchema": {"type": "object", "properties": properties, "required": list(required), "additionalProperties": False}}
 
 
@@ -33,11 +43,15 @@ MAP = {value['name'].removeprefix('stiffness_'): value for value in TOOLS}
 
 def validate(name, args):
     name = name.removeprefix('stiffness_')
-    if name not in MAP or not isinstance(args, dict):
-        raise ValueError('Unknown operation or arguments must be an object')
+    if name not in MAP:
+        raise OutOfScopeError('Only three-point-bending ODB inspection, result validation, stiffness analysis, reporting and owned-job cleanup are supported')
+    if not isinstance(args, dict):
+        raise ValueError('Arguments must be an object')
     schema = MAP[name]['inputSchema']
-    if set(args) - set(schema['properties']) or set(schema['required']) - set(args):
-        raise ValueError('Unknown or missing arguments')
+    if set(args) - set(schema['properties']):
+        raise OutOfScopeError('Unsupported task/arguments; no GUI, arbitrary scripts, modelling, meshing, solving or HPC operations are accepted')
+    if set(schema['required']) - set(args):
+        raise ValueError('Missing arguments')
     result = {}
     for key, definition in schema['properties'].items():
         if key not in args and 'default' not in definition:

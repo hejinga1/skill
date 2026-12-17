@@ -9,8 +9,8 @@ import subprocess
 import time
 from pathlib import Path
 
-from .core import MeshError, digest
-from .util import atomic_json, hidden_process, process_identity, short_path, tcl_literal, terminate_owned
+from .core import MeshError, digest, validate_external_script_hashes
+from .util import hidden_process, launch_native, process_identity, recover_process_record, short_path, tcl_literal, terminate_owned
 
 RESOURCES = Path(__file__).with_name("native")
 BUNDLED_CORE = RESOURCES / "screw_core.tcl"
@@ -57,11 +57,8 @@ def native_environment(exe, scratch):
 
 def recover_native(directory):
     for manifest in Path(directory).rglob("*process.json"):
-        record = json.loads(manifest.read_text(encoding="utf-8"))
         try:
-            if not record.get("identity") and process_identity(record["pid"]) is not None:
-                raise RuntimeError("Native process identity was not recorded; manual cleanup required")
-            terminate_owned(record["pid"], record.get("identity"))
+            recover_process_record(manifest)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
             raise NativeError("PROCESS_CLEANUP_FAILED", str(exc)) from exc
 
@@ -71,6 +68,28 @@ class Executor:
         self.config = config
         self.directory = Path(directory)
         self.cancelled = cancelled
+
+    def expected_external_script_hashes(self):
+        request_path = self.directory / "request.json"
+        if not request_path.is_file():
+            raise NativeError("STRUCTURE_SCRIPT_CHANGED", "Structure Tet request is missing its external runtime fingerprint")
+        try:
+            request = json.loads(request_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise NativeError("STRUCTURE_SCRIPT_CHANGED", "Could not read the external runtime fingerprint") from exc
+        plan = request.get("plan") if isinstance(request, dict) else None
+        if not isinstance(plan, dict):
+            raise NativeError("STRUCTURE_SCRIPT_CHANGED", "Structure Tet request is missing its plan")
+        expected = plan.get("external_runtime_sha256")
+        if not isinstance(expected, dict):
+            raise NativeError("STRUCTURE_SCRIPT_CHANGED", "Structure Tet plan is missing its external script fingerprint")
+        return expected
+
+    def validate_external_scripts(self, expected, runtime=None):
+        try:
+            validate_external_script_hashes(self.config.dump() if runtime is None else runtime, expected)
+        except MeshError as exc:
+            raise NativeError("STRUCTURE_SCRIPT_CHANGED", str(exc)) from exc
 
     def execute(self, operation, source, values, folder):
         folder = Path(folder)
@@ -98,20 +117,22 @@ class Executor:
         tcl_arguments = " ".join(tcl_literal(x.replace("\\", "/") if i in (0, 1, 4, 5, 6, 7) else x)
                                  for i, x in enumerate(arguments))
         script.write_text("source -encoding utf-8 " + tcl_literal(str(short_path(resources / "driver.tcl")).replace("\\", "/")) + "\n" +
-                          "::ScrewMeshBridge::dispatch " + tcl_arguments + "\n", encoding="ascii")
+                          "::ScrewBridge::dispatch " + tcl_arguments + "\n", encoding="ascii")
         report.unlink(missing_ok=True)
         exe = Path(self.config.hypermesh_path)
+        if operation == "run_structure_tet":
+            expected = self.expected_external_script_hashes()
+            self.validate_external_scripts(expected)
+            cleaner_name = "inpclean.bat" if Path(self.config.inpclean_script).suffix.lower() == ".bat" else "inpclean.py"
+            self.validate_external_scripts(expected, {
+                "meshopt_script": str(folder / "exchange" / "meshopt_sold.py"),
+                "inpclean_script": str(folder / "exchange" / cleaner_name),
+            })
         with (folder / "native.log").open("wb") as log:
-            proc = subprocess.Popen([str(exe), "-tcl", str(short_path(script))], cwd=short_path(folder),
-                                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                    env=native_environment(exe, short_path(folder)), **hidden_process())
-            identity = process_identity(proc.pid)
-            try:
-                atomic_json(folder / "native-process.json", {"pid": proc.pid, "identity": identity})
-                if not identity:
-                    proc.kill()
-                    proc.wait(timeout=20)
-                    raise NativeError("PROCESS_IDENTITY_UNAVAILABLE", "Native process identity could not be recorded")
+            with launch_native(folder / "native-process.json",
+                    [str(exe), "-tcl", str(short_path(script))], identity_reader=process_identity,
+                    cwd=short_path(folder), stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                    env=native_environment(exe, short_path(folder)), **hidden_process()) as (proc, identity):
                 started = time.monotonic()
                 while proc.poll() is None:
                     reason = "CANCELLED" if self.cancelled() else "NATIVE_TIMEOUT" if time.monotonic() - started > self.config.timeout_seconds else None
@@ -120,14 +141,6 @@ class Executor:
                         proc.wait(timeout=20)
                         raise NativeError(reason, "Native execution cancelled or timed out; output not published")
                     time.sleep(0.05)
-            except BaseException as exc:
-                try:
-                    if proc.poll() is None:
-                        terminate_owned(proc.pid, identity)
-                        proc.wait(timeout=20)
-                except (RuntimeError, OSError, subprocess.TimeoutExpired) as cleanup:
-                    raise NativeError("PROCESS_CLEANUP_FAILED", str(cleanup)) from exc
-                raise
         if self.cancelled():
             raise NativeError("CANCELLED", "Cancelled before acceptance")
         if not report.is_file():
@@ -163,181 +176,70 @@ class Executor:
         report.unlink(missing_ok=True)
         exe = Path(self.config.hypermesh_path)
         with (folder / "native.log").open("wb") as log:
-            proc = subprocess.Popen([str(exe), "-tcl", str(short_path(script))], cwd=short_path(folder),
-                                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                    env=native_environment(exe, short_path(folder)), **hidden_process())
-            identity = process_identity(proc.pid)
-            atomic_json(folder / "native-process.json", {"pid": proc.pid, "identity": identity})
-            try:
-                if not identity:
-                    proc.kill()
-                    proc.wait(timeout=20)
-                    raise NativeError("PROCESS_IDENTITY_UNAVAILABLE", "Native process identity could not be recorded")
+            with launch_native(folder / "native-process.json",
+                    [str(exe), "-tcl", str(short_path(script))], identity_reader=process_identity,
+                    cwd=short_path(folder), stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                    env=native_environment(exe, short_path(folder)), **hidden_process()) as (proc, identity):
                 started = time.monotonic()
                 while proc.poll() is None:
                     if self.cancelled() or time.monotonic() - started > self.config.timeout_seconds:
                         raise NativeError("CANCELLED" if self.cancelled() else "NATIVE_TIMEOUT", "Validation cancelled or timed out")
                     time.sleep(0.05)
-            except BaseException as exc:
-                try:
-                    if proc.poll() is None:
-                        terminate_owned(proc.pid, identity)
-                        proc.wait(timeout=20)
-                except (RuntimeError, OSError, subprocess.TimeoutExpired) as cleanup:
-                    raise NativeError("PROCESS_CLEANUP_FAILED", str(cleanup)) from exc
-                raise
         if proc.returncode or not report.is_file():
             raise NativeError("STRUCTURE_TET_VALIDATION_FAILED", "Independent structure Tet validation failed; output not published")
         return json.loads(report.read_text(encoding="utf-8-sig"))
 
 
     def execute_structure_tet(self, source, values, folder):
-        source = Path(source)
-        output = Path(values["output_path"])
+        """Prepare external resources, then invoke the original Tcl ScrewMesh procedure."""
+        self.config.simlab_preflight()
+        expected = self.expected_external_script_hashes()
+        self.validate_external_scripts(expected)
         folder = Path(folder)
+        output = Path(values["output_path"])
         if not output.parent.is_dir():
             raise NativeError("OUTPUT_PARENT_MISSING", "Structure Tet output parent does not exist")
         exchange = folder / "exchange"
         exchange.mkdir(parents=True, exist_ok=False)
-        inp = exchange / "temp.inp"
-        clean = exchange / "temp.clean.inp"
-        clean_final = exchange / "temp.final.inp"
-        returncode = 0
-
-        def run_hm(script, name):
-            nonlocal returncode
-            resources = self.directory / "resources"
-            if not resources.exists():
-                shutil.copytree(RESOURCES, resources)
-            if assets_digest(resources) != assets_digest(RESOURCES):
-                raise NativeError("CODE_VERSION_CHANGED", "Copied native assets differ from packaged assets")
-            exe = Path(self.config.hypermesh_path)
-            with (exchange / name).open("wb") as log:
-                proc = subprocess.Popen([str(exe), "-tcl", str(short_path(script))], cwd=short_path(exchange),
-                                        stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                        env=native_environment(exe, short_path(exchange)), **hidden_process())
-                identity = process_identity(proc.pid)
-                atomic_json(exchange / (name + ".process.json"), {"pid": proc.pid, "identity": identity})
-                try:
-                    if not identity:
-                        proc.kill()
-                        proc.wait(timeout=20)
-                        raise NativeError("PROCESS_IDENTITY_UNAVAILABLE", "Native process identity could not be recorded")
-                    started = time.monotonic()
-                    while proc.poll() is None:
-                        if self.cancelled():
-                            raise NativeError("CANCELLED", "Structure Tet execution cancelled")
-                        if time.monotonic() - started > self.config.timeout_seconds:
-                            raise NativeError("NATIVE_TIMEOUT", "Structure Tet execution timed out")
-                        time.sleep(0.05)
-                except BaseException as exc:
-                    try:
-                        if proc.poll() is None:
-                            terminate_owned(proc.pid, identity)
-                            proc.wait(timeout=20)
-                    except (RuntimeError, OSError, subprocess.TimeoutExpired) as cleanup:
-                        raise NativeError("PROCESS_CLEANUP_FAILED", str(cleanup)) from exc
-                    raise
-            returncode = proc.returncode
-            if returncode:
-                raise NativeError("STRUCTURE_TET_NATIVE_FAILED", f"{name} exited with {returncode}; output not published")
-
-        def run_simlab(script, name, arguments):
-            exe = Path(self.config.simlab_path)
-            command = [str(exe), "-auto", str(short_path(script)), *arguments, "-nographics"]
-            atomic_json(exchange / (name + ".command.json"), {"command": command})
-            with (exchange / name).open("wb") as log:
-                proc = subprocess.Popen(command, cwd=short_path(exchange), stdin=subprocess.DEVNULL,
-                                        stdout=log, stderr=subprocess.STDOUT,
-                                        env=native_environment(exe, short_path(exchange)), **hidden_process())
-                identity = process_identity(proc.pid)
-                atomic_json(exchange / (name + ".process.json"), {"pid": proc.pid, "identity": identity})
-                try:
-                    if not identity:
-                        proc.kill()
-                        proc.wait(timeout=20)
-                        raise NativeError("PROCESS_IDENTITY_UNAVAILABLE", "SimLab process identity could not be recorded")
-                    started = time.monotonic()
-                    while proc.poll() is None:
-                        if self.cancelled():
-                            raise NativeError("CANCELLED", "SimLab structure Tet execution cancelled")
-                        if time.monotonic() - started > self.config.timeout_seconds:
-                            raise NativeError("NATIVE_TIMEOUT", "SimLab structure Tet execution timed out")
-                        time.sleep(0.05)
-                except BaseException as exc:
-                    try:
-                        if proc.poll() is None:
-                            terminate_owned(proc.pid, identity)
-                            proc.wait(timeout=20)
-                    except (RuntimeError, OSError, subprocess.TimeoutExpired) as cleanup:
-                        raise NativeError("PROCESS_CLEANUP_FAILED", str(cleanup)) from exc
-                    raise
-            if proc.returncode:
-                raise NativeError("SIMLAB_FAILED", f"SimLab exited with {proc.returncode}; output not published")
-
-        try:
-            export_script = exchange / "export.tcl"
-            export_script.write_text(
-                "hm_answernext yes\n*readfile " + tcl_literal(str(short_path(source)).replace("\\", "/")) + "\n" +
-                "namespace eval ::ScrewBridge {variable scriptDir " + tcl_literal(str(short_path(self.directory / "resources")).replace("\\", "/")) + "}\n" +
-                "source -encoding utf-8 [file join $::ScrewBridge::scriptDir validation.tcl]\n" +
-                "::ScrewBridge::exportStructureTet " + tcl_literal(str(short_path(inp)).replace("\\", "/")) + " " +
-                tcl_literal("\n".join(values.get("component_names") or [])) + " " +
-                tcl_literal(" ".join(f"{k} {'1' if v is True else '0' if v is False else v}" for k, v in values.get("parameters", {}).items())) + "\n",
-                encoding="ascii")
-            run_hm(export_script, "export.log")
-            if not inp.is_file() or not inp.stat().st_size:
-                raise NativeError("STRUCTURE_TET_EXPORT_MISSING", "HyperMesh did not export a nonempty Abaqus input")
-            run_simlab(Path(self.config.meshopt_script), "meshopt.log",
-                       [str(short_path(inp)), str(short_path(clean)), str(values["parameters"]["collapse"]),
-                        str(values["parameters"]["mesh_min_size"])])
-            if not clean.is_file() or not clean.stat().st_size:
-                raise NativeError("STRUCTURE_TET_OPTIMIZED_INPUT_MISSING", "Mesh optimizer produced no nonempty input")
-            run_simlab(Path(self.config.inpclean_script), "inpclean.log", [str(short_path(clean)), str(short_path(clean_final))])
-            if not clean_final.is_file() or not clean_final.stat().st_size:
-                raise NativeError("STRUCTURE_TET_CLEAN_INPUT_MISSING", "Input cleanup produced no nonempty input")
-            import_script = exchange / "import.tcl"
-            import_script.write_text(
-                "hm_answernext yes\n*readfile " + tcl_literal(str(short_path(source)).replace("\\", "/")) + "\n" +
-                "namespace eval ::ScrewBridge {variable scriptDir " + tcl_literal(str(short_path(self.directory / "resources")).replace("\\", "/")) + "}\n" +
-                "source -encoding utf-8 [file join $::ScrewBridge::scriptDir validation.tcl]\n" +
-                "::ScrewBridge::importStructureTet " + tcl_literal(str(short_path(clean_final)).replace("\\", "/")) + " " +
-                tcl_literal(str(short_path(output)).replace("\\", "/")) + " " +
-                tcl_literal("\n".join(values.get("component_names") or [])) + " " +
-                tcl_literal(" ".join(f"{k} {'1' if v is True else '0' if v is False else v}" for k, v in values.get("parameters", {}).items())) + " " +
-                tcl_literal(str(short_path(values["baseline_path"])).replace("\\", "/")) + "\n",
-                encoding="ascii")
-            run_hm(import_script, "import.log")
-            if not output.is_file() or not output.stat().st_size:
-                raise NativeError("STRUCTURE_TET_OUTPUT_MISSING", "Optimized model was not imported and saved")
-            if self.cancelled():
-                raise NativeError("CANCELLED", "Cancelled before structure Tet acceptance")
-            return {"success": True, "saved": True, "meshing_status": "passed", "stage": "structure_tet",
-                    "simlab": {"meshopt_script": self.config.meshopt_script, "inpclean_script": self.config.inpclean_script},
-                    "cleanup_required": False}
-        finally:
-            recover_native(folder)
-
-
-def publish_model(source, destination):
-    destination = Path(destination)
-    if not destination.parent.is_dir():
-        raise MeshError("Output parent directory no longer exists")
-    temporary = destination.with_name(destination.name + f".{os.getpid()}.tmp")
-    created = False
-    try:
-        with temporary.open("xb") as output:
-            created = True
-            with Path(source).open("rb") as model:
-                shutil.copyfileobj(model, output)
-            output.flush()
-            os.fsync(output.fileno())
-        if os.name == "nt":
-            os.rename(temporary, destination)
+        optimizer = Path(self.config.meshopt_script)
+        if optimizer.suffix.lower() != ".py":
+            raise NativeError("STRUCTURE_SCRIPT_TYPE", "Original ScrewMesh requires meshopt_sold.py")
+        copied = exchange / "meshopt_sold.py"
+        shutil.copy2(optimizer, copied)
+        copied_hash = digest(copied)
+        if copied_hash != digest(optimizer):
+            raise NativeError("STRUCTURE_SCRIPT_CHANGED", "Mesh optimizer changed while preparing the original workflow")
+        if copied_hash != expected["meshopt_script"]:
+            raise NativeError("STRUCTURE_SCRIPT_CHANGED", "Mesh optimizer changed since plan; create a new plan")
+        cleaner = Path(self.config.inpclean_script)
+        batch = exchange / "inpclean.bat"
+        if cleaner.suffix.lower() == ".bat":
+            shutil.copy2(cleaner, batch)
+            copied_hash = digest(batch)
+            if copied_hash != digest(cleaner):
+                raise NativeError("STRUCTURE_SCRIPT_CHANGED", "Input cleanup batch changed while preparing the original workflow")
+            if copied_hash != expected["inpclean_script"]:
+                raise NativeError("STRUCTURE_SCRIPT_CHANGED", "Input cleanup script changed since plan; create a new plan")
+        elif cleaner.suffix.lower() == ".py":
+            copied_cleaner = exchange / "inpclean.py"
+            shutil.copy2(cleaner, copied_cleaner)
+            copied_hash = digest(copied_cleaner)
+            if copied_hash != digest(cleaner):
+                raise NativeError("STRUCTURE_SCRIPT_CHANGED", "Input cleanup script changed while preparing the original workflow")
+            if copied_hash != expected["inpclean_script"]:
+                raise NativeError("STRUCTURE_SCRIPT_CHANGED", "Input cleanup script changed since plan; create a new plan")
+            launcher = str(short_path(self.config.simlab_path))
+            clean_script = str(short_path(copied_cleaner))
+            inp = str(short_path(exchange / "temp.inp"))
+            batch.write_text(f'@echo off\n"{launcher}" -auto "{clean_script}" "{inp}" "{inp}" -nographics\n', encoding="ascii")
         else:
-            os.link(temporary, destination)
-            temporary.unlink()
-    finally:
-        if created:
-            temporary.unlink(missing_ok=True)
-    return digest(destination)
+            raise NativeError("STRUCTURE_SCRIPT_TYPE", "Input cleanup resource must be the original .bat or a compatible .py script")
+        self.validate_external_scripts(expected)
+        prepared = {**values, "native_extra": ["\n".join(values.get("component_names") or []),
+                    str(short_path(exchange)), str(short_path(self.config.simlab_path))]}
+        return self.execute("run_structure_tet", source, prepared, folder)
+
+
+def publish_model(source, destination, **options):
+    from .publication import publish_mesh
+    return publish_mesh(source, destination, **options)

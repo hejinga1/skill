@@ -1,0 +1,11 @@
+id = "pingbigaimesh"
+version = "0.1.0"
+type = "project"
+description = "Mesh thin shield covers from STP/STEP or HM into mixed Hex8/Wedge6 bodies and solder, with atomic in-place HM delivery."
+
+[capabilities]
+provides = ["mesh.shield", "mesh.solder"]
+requires = []
+
+[compatibility]
+agents = ["multica", "generic"]

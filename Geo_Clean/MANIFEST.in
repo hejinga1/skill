@@ -1,0 +1,10 @@
+include README.md SKILL.md CHANGELOG.md LICENSE pyproject.toml requirements.lock.txt .gitignore .gitlab-ci.yml
+recursive-include src/geom_clean/resources *.json *.yaml
+recursive-include src/geom_clean/tcl *.tcl
+recursive-include config *.example.yaml
+recursive-include docs *.md
+recursive-include integrations *.md *.py
+recursive-include scripts *.py *.ps1
+recursive-include tests *.py README.md
+exclude config/config.local.yaml
+exclude .env .env.*

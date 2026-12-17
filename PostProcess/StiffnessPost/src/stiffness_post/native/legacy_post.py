@@ -10,10 +10,13 @@ from abaqusConstants import *
 from caeModules import *
 import io
 import json
+import math
 import os
 import re
 import sys
 import traceback
+import zipfile
+from xml.sax.saxutils import escape
 
 try:
     import __builtin__ as _python_builtins
@@ -885,6 +888,261 @@ def create_three_point_bending_animation(odb_object, outpath, step_name):
     }
 
 
+def _xlsx_text(value):
+    return escape(text_type(value), {'"': '&quot;'})
+
+
+def _xlsx_number(value):
+    number = float(value)
+    if math.isnan(number) or math.isinf(number):
+        raise ValueError('Excel曲线数据必须为有限数值。')
+    return repr(number)
+
+
+def _xlsx_inline_cell(reference, value, style=None):
+    style_attribute = u' s="{}"'.format(style) if style is not None else u''
+    return u'<c r="{}"{} t="inlineStr"><is><t xml:space="preserve">{}</t></is></c>'.format(
+        reference, style_attribute, _xlsx_text(value))
+
+
+def _xlsx_number_cell(reference, value, style=None):
+    style_attribute = u' s="{}"'.format(style) if style is not None else u''
+    return u'<c r="{}"{}><v>{}</v></c>'.format(
+        reference, style_attribute, _xlsx_number(value))
+
+
+def _xlsx_sheet_name(force_output):
+    name = u'U3-{}历史数据'.format(force_output)
+    for invalid in '[]:*?/\\':
+        name = name.replace(invalid, '_')
+    return name[:31]
+
+
+def _xlsx_title(text):
+    return (
+        u'<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr>'
+        u'<a:defRPr sz="1400"/></a:pPr><a:r><a:rPr lang="zh-CN" sz="1400"/>'
+        u'<a:t>{}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/>'
+        u'</c:title>'
+    ).format(_xlsx_text(text))
+
+
+def _xlsx_series(index, name, x_formula, y_formula):
+    dash = u'<a:prstDash val="dash"/>' if index == 2 else u''
+    return (
+        u'<c:ser><c:idx val="{0}"/><c:order val="{0}"/><c:tx><c:v>{1}</c:v></c:tx>'
+        u'<c:spPr><a:ln w="19050">{2}</a:ln></c:spPr>'
+        u'<c:marker><c:symbol val="none"/></c:marker>'
+        u'<c:xVal><c:numRef><c:f>{3}</c:f></c:numRef></c:xVal>'
+        u'<c:yVal><c:numRef><c:f>{4}</c:f></c:numRef></c:yVal></c:ser>'
+    ).format(index, _xlsx_text(name), dash, _xlsx_text(x_formula), _xlsx_text(y_formula))
+
+
+def _curve_worksheet_xml(history_data, signed_slope, intercept, force_output, direction):
+    headers = [
+        u'时间', u'U3(模型长度单位)', u'原始{}(N)'.format(force_output),
+        u'滤波{}(N)'.format(force_output), u'是否位于拟合区间', u'拟合{}(N)'.format(force_output),
+    ]
+    rows = [u'<row r="1">{}</row>'.format(u''.join(
+        _xlsx_inline_cell('{}1'.format(chr(65 + index)), value, 1)
+        for index, value in enumerate(headers)))]
+    for row_index, item in enumerate(history_data, 2):
+        time_value, displacement, raw_force, filtered_force, in_fit_range = item
+        cells = [
+            _xlsx_number_cell('A{}'.format(row_index), time_value),
+            _xlsx_number_cell('B{}'.format(row_index), displacement),
+            _xlsx_number_cell('C{}'.format(row_index), raw_force),
+            _xlsx_number_cell('D{}'.format(row_index), direction * filtered_force),
+            _xlsx_inline_cell('E{}'.format(row_index), u'是' if in_fit_range else u'否'),
+        ]
+        if in_fit_range:
+            cells.append(_xlsx_number_cell(
+                'F{}'.format(row_index), signed_slope * displacement + intercept))
+        else:
+            cells.append(u'<c r="F{}"/>'.format(row_index))
+        rows.append(u'<row r="{}">{}</row>'.format(row_index, u''.join(cells)))
+    last_row = max(2, len(history_data) + 1)
+    return (
+        u'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        u'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        u'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        u'<dimension ref="A1:F{}"/><sheetViews><sheetView workbookViewId="0">'
+        u'<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>'
+        u'</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/>'
+        u'<cols><col min="1" max="1" width="16" customWidth="1"/>'
+        u'<col min="2" max="4" width="20" customWidth="1"/>'
+        u'<col min="5" max="5" width="22" customWidth="1"/>'
+        u'<col min="6" max="6" width="20" customWidth="1"/></cols>'
+        u'<sheetData>{}</sheetData><autoFilter ref="A1:F{}"/>'
+        u'<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>'
+        u'<drawing r:id="rId1"/></worksheet>'
+    ).format(last_row, u''.join(rows), last_row), last_row
+
+
+def _curve_chart_xml(sheet_name, force_output, last_row):
+    sheet_reference = u"'{}'".format(sheet_name.replace(u"'", u"''"))
+    x_formula = u'{}!$B$2:$B${}'.format(sheet_reference, last_row)
+    series = [
+        _xlsx_series(0, u'原始{}'.format(force_output), x_formula,
+                     u'{}!$C$2:$C${}'.format(sheet_reference, last_row)),
+        _xlsx_series(1, u'滤波{}'.format(force_output), x_formula,
+                     u'{}!$D$2:$D${}'.format(sheet_reference, last_row)),
+        _xlsx_series(2, u'拟合直线', x_formula,
+                     u'{}!$F$2:$F${}'.format(sheet_reference, last_row)),
+    ]
+    return (
+        u'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        u'<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" '
+        u'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+        u'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        u'<c:chart><c:autoTitleDeleted val="0"/>{0}<c:plotArea><c:layout/>'
+        u'<c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/>'
+        u'{1}<c:axId val="111111111"/><c:axId val="222222222"/></c:scatterChart>'
+        u'<c:valAx><c:axId val="111111111"/><c:scaling><c:orientation val="minMax"/>'
+        u'</c:scaling><c:delete val="0"/><c:axPos val="b"/>{2}'
+        u'<c:crossAx val="222222222"/><c:crosses val="autoZero"/></c:valAx>'
+        u'<c:valAx><c:axId val="222222222"/><c:scaling><c:orientation val="minMax"/>'
+        u'</c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/>{3}'
+        u'<c:crossAx val="111111111"/><c:crosses val="autoZero"/></c:valAx></c:plotArea>'
+        u'<c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>'
+        u'<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart></c:chartSpace>'
+    ).format(
+        _xlsx_title(u'U3-{}曲线'.format(force_output)),
+        u''.join(series),
+        _xlsx_title(u'U3 (模型长度单位)'),
+        _xlsx_title(u'{} (N)'.format(force_output)),
+    )
+
+
+def _xlsx_styles_xml():
+    return (
+        u'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        u'<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        u'<fonts count="2"><font><sz val="11"/><name val="Arial"/></font>'
+        u'<font><b/><sz val="11"/><name val="Arial"/></font></fonts>'
+        u'<fills count="3"><fill><patternFill patternType="none"/></fill>'
+        u'<fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid">'
+        u'<fgColor rgb="FFFFFFFF"/><bgColor indexed="64"/></patternFill></fill></fills>'
+        u'<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
+        u'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+        u'<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+        u'<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1">'
+        u'<alignment horizontal="center" vertical="center"/></xf></cellXfs>'
+        u'<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
+        u'</styleSheet>'
+    )
+
+
+def _xlsx_drawing_xml():
+    return (
+        u'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        u'<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" '
+        u'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+        u'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" '
+        u'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        u'<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>7</xdr:col>'
+        u'<xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>'
+        u'<xdr:to><xdr:col>15</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>21</xdr:row>'
+        u'<xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:graphicFrame macro="">'
+        u'<xdr:nvGraphicFramePr><xdr:cNvPr id="2" name="F-U Curve"/><xdr:cNvGraphicFramePr/>'
+        u'</xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>'
+        u'<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">'
+        u'<c:chart r:id="rId1"/></a:graphicData></a:graphic></xdr:graphicFrame>'
+        u'<xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>'
+    )
+
+
+def _xlsx_write_text(archive, path, text):
+    if not isinstance(text, bytes):
+        text = text.encode('utf-8')
+    archive.writestr(path, text)
+
+
+def _write_curve_xlsx(path, history_data, signed_slope, intercept, force_output, direction):
+    """用标准库生成带 F-U 数据表和三条曲线的工作簿，兼容 Abaqus Python 2.7。"""
+    sheet_name = _xlsx_sheet_name(force_output)
+    worksheet_xml, last_row = _curve_worksheet_xml(
+        history_data, signed_slope, intercept, force_output, direction)
+    content_types = (
+        u'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        u'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        u'<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        u'<Default Extension="xml" ContentType="application/xml"/>'
+        u'<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+        u'<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+        u'<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+        u'<Override PartName="/xl/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>'
+        u'<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>'
+        u'</Types>'
+    )
+    root_relationships = (
+        u'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        u'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        u'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+        u'</Relationships>'
+    )
+    workbook = (
+        u'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        u'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        u'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        u'<sheets><sheet name="{}" sheetId="1" r:id="rId1"/></sheets></workbook>'
+    ).format(_xlsx_text(sheet_name))
+    workbook_relationships = (
+        u'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        u'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        u'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+        u'<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+        u'</Relationships>'
+    )
+    sheet_relationships = (
+        u'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        u'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        u'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>'
+        u'</Relationships>'
+    )
+    drawing_relationships = (
+        u'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        u'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        u'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart1.xml"/>'
+        u'</Relationships>'
+    )
+    temporary_path = path + '.tmp'
+    try:
+        with zipfile.ZipFile(temporary_path, 'w', zipfile.ZIP_DEFLATED) as archive:
+            _xlsx_write_text(archive, '[Content_Types].xml', content_types)
+            _xlsx_write_text(archive, '_rels/.rels', root_relationships)
+            _xlsx_write_text(archive, 'xl/workbook.xml', workbook)
+            _xlsx_write_text(archive, 'xl/_rels/workbook.xml.rels', workbook_relationships)
+            _xlsx_write_text(archive, 'xl/styles.xml', _xlsx_styles_xml())
+            _xlsx_write_text(archive, 'xl/worksheets/sheet1.xml', worksheet_xml)
+            _xlsx_write_text(archive, 'xl/worksheets/_rels/sheet1.xml.rels', sheet_relationships)
+            _xlsx_write_text(archive, 'xl/drawings/drawing1.xml', _xlsx_drawing_xml())
+            _xlsx_write_text(archive, 'xl/drawings/_rels/drawing1.xml.rels', drawing_relationships)
+            _xlsx_write_text(archive, 'xl/charts/chart1.xml', _curve_chart_xml(
+                sheet_name, force_output, last_row))
+        if os.path.exists(path) and not hasattr(os, 'replace'):
+            os.remove(path)
+        replace = getattr(os, 'replace', os.rename)
+        replace(temporary_path, path)
+    finally:
+        if os.path.exists(temporary_path):
+            os.remove(temporary_path)
+
+
+def export_curve_excel(name, outpath, calculated, force_output='RF3'):
+    """导出与主程序 Excel 图表一致的 F-U 数据工作簿。"""
+    excel_path = os.path.join(outpath, name + '_FU_curve.xlsx')
+    _write_curve_xlsx(
+        excel_path,
+        calculated['history_data'],
+        calculated['signed_stiffness'],
+        calculated['intercept'],
+        force_output,
+        calculated['reaction_force_direction'],
+    )
+    return excel_path
+
+
 def stiffness_post(odbpath, outpath, node_set_name='REF-LOADROD', step_name='',
                    cutoff_frequency=3.0, displacement_node_set_name='',
                    fit_start_force=20.0, fit_end_force=140.0,
@@ -948,11 +1206,29 @@ def stiffness_post(odbpath, outpath, node_set_name='REF-LOADROD', step_name='',
             'reverse_animation_file': '',
             'animation_status': 'pending',
             'animation_error': '',
+            'curve_excel_file': '',
+            'curve_export_status': 'pending',
+            'curve_export_error': '',
         }
         history_result = {
             'summary': summary,
             'history_data': calculated['history_data'],
         }
+        try:
+            excel_path = export_curve_excel(
+                node_set_name,
+                outpath,
+                calculated,
+                selected['force_output'],
+            )
+            summary.update(
+                curve_excel_file=excel_path,
+                curve_export_status='success',
+                curve_export_error='',
+            )
+        except Exception as curve_error:
+            summary['curve_export_status'] = 'failed'
+            summary['curve_export_error'] = str(curve_error)
         if checkpoint_path:
             checkpoint_result = dict(history_result)
             checkpoint_result['success'] = True

@@ -126,7 +126,14 @@ proc ::MeshBridge::Snapshot {} {
     set types {comps solids surfs lines points elems nodes}; set result {}
     foreach t [hm_getexistingentitytypes] {lappend types [Canonical $t]}
     foreach type [lsort -unique $types] {
-        set rows {}; foreach id [Ids $type] {dict set rows $id [Record $type $id]}
+        set rows {}
+        foreach id [Ids $type] {
+            set row [Record $type $id]
+            # HyperMesh creates an empty default subsystem on STEP save/reload.
+            # It has no user references and is not a model-content change.
+            if {$type eq "subsystems" && ![dict size $row]} {continue}
+            dict set rows $id $row
+        }
         dict set result $type $rows
     }
     return $result
@@ -341,11 +348,32 @@ proc ::MeshBridge::RunWithTolerance {} {
     if {$code} {return -options $options $result}
     return $result
 }
+proc ::MeshBridge::LoadModel {path} {
+    hm_answernext yes
+    if {[string tolower [file extension $path]] eq ".hm"} {
+        *readfile $path 0
+    } else {
+        *setgeomrefinelevel 1
+        set options [list "AttributesAsMetadata=on" "BodyIDAsMetadata=off" "CleanupTol=-0.01" \
+            "ColorsAsMetadata=off" "CreationType=TreeOfComponents" "DensityAsMetadata=off" \
+            "DoNotMergeEdges=off" "FullNameAsMetadata=off" "ImportBlanked=off" \
+            "ImportCoordinateSystems=on" "ImportForVisualizationOnly=off" \
+            "ImportFreeCurves=on" "ImportFreePoints=on" "LayerAsMetadata=off" \
+            "LegacyHierarchyAsMetadata=off" "MID=MaterialId" "MaterialName=Material" \
+            "MeshFlag=MeshFlag" "OriginalIdAsMetadata=on" "PID=PID" "PartNumber=PartNumber" \
+            "Revision=Revision" "ScaleFactor=1.0" "SkipCreationOfSolid=off" "SplitComponents=Body" \
+            "StitchingAcrossBodies=on" "TagsAsMetadata=on" "TargetUnits=CAD units" "ThicknessName=Thickness" "UID=UID"]
+        set code [catch {*geomimport auto_detect $path {*}$options} text opts]
+        set endCode [catch {*end_batch_import} endText endOpts]
+        if {$code} {return -options $opts $text}
+        if {$endCode} {return -options $endOpts $endText}
+    }
+}
 proc ::MeshBridge::Dispatch {} {
     variable Domain; variable Created; set Created {}; set stage load
     set code [catch {
         if {[llength [info commands ${Domain}::Configure]]} {${Domain}::Configure}
-        hm_answernext yes; *readfile [Get input] 0
+        LoadModel [Get input]
         set stage [Get operation]; Progress $stage
         if {$stage eq "inspect"} {set json [${Domain}::Inspect]} elseif {$stage eq "check"} {
             set checked 0; set wanted [Get components]
@@ -380,8 +408,18 @@ proc ::MeshBridge::Dispatch {} {
             if {[dict get $baseline schema]!=1} {error "Unsupported baseline"}
             CheckRecords [dict get $baseline initial] [dict get $baseline allowed_new]; CheckRecords [dict get $baseline final]
             set final [Snapshot]
-            if {[lsort [dict keys $final]] ne [lsort [dict keys [dict get $baseline final]]]} {error "Entity types changed on reload"}
-            dict for {type rows} [dict get $baseline final] {if {[lsort -integer [dict keys $rows]] ne [lsort -integer [dict keys [dict get $final $type]]]} {error "Entity inventory changed on reload: $type"}}
+            set expectedTypes [dict keys [dict get $baseline final]]
+            set actualTypes [dict keys $final]
+            set allTypes [lsort -unique [concat $expectedTypes $actualTypes]]
+            foreach type $allTypes {
+                set expectedRows {}
+                set actualRows {}
+                if {[dict exists $baseline final $type]} {set expectedRows [dict get $baseline final $type]}
+                if {[dict exists $final $type]} {set actualRows [dict get $final $type]}
+                if {[lsort -integer [dict keys $expectedRows]] ne [lsort -integer [dict keys $actualRows]]} {
+                    error "Entity inventory changed on reload: $type expected=\[dict keys $expectedRows\] actual=\[dict keys $actualRows\]"
+                }
+            }
             set pending [expr {[dict exists $baseline pending] && [dict get $baseline pending]}]
             if {!$pending} {CheckGroups [dict get $baseline result]; ${Domain}::CheckExtra [dict get $baseline result]}
             set qualityPassed [expr {!$pending}]

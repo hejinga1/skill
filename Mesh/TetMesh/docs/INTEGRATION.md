@@ -14,6 +14,13 @@ pip install ".[mcp]"
 
 前置条件：Windows x64、Python ≥ 3.11、本机已安装 HyperMesh 2020（`hmbatch.exe`）与 SimLab 2026（`.bat`/`.exe` 启动文件）。
 
+## TetMesh 输入输出与默认执行规则
+
+- STP/STEP 输入输出 `<输入stem>-mesh.hm`；HM 输入在原路径交付，不另存最终 HM。原位写回使用独立验收后原子提交，失败候选不能覆盖输入。
+- 除非用户明确要求，按脚本默认参数执行；默认 `refine_corners=false`、`auto_optimize=true`，不打开任何 GUI。HyperMesh 仅允许 `hmbatch.exe`，SimLab 带 `-nographics`。
+- 最终 `returned_files` 最多一个已存在 HM；任务结束/中止删除全部临时脚本、测试文件、交换文件、日志和检查点。STP 无验收网格时返回零文件；HM 无成功步骤时保留原输入。
+- `inspect` 和 `preview_corners` 只返回检查/范围数据，不发布无网格 HM。优化与质量检查要求已有网格的 HM。
+
 ## 方式一：作为 Python 库
 
 适合同进程内调用（你自己的 Agent 后端、脚本、服务）：
@@ -39,7 +46,8 @@ print(api.call("tet_mesh_generate", {
 ```powershell
 tet-mesh-opt runtime-info
 tet-mesh-opt inspect --input "D:\models\part.hm" --hypermesh-path "C:\Altair\hmbatch.exe" --wait
-tet-mesh-opt generate --input "D:\models\frame.hm" --components 1,2 --refine-corners --wait
+tet-mesh-opt generate --input "D:\models\frame.stp" --components 1,2 --wait
+# 默认普通划分及自动优化；明确要求四角加密时才添加 --refine-corners
 tet-mesh-opt status <job_id>
 tet-mesh-opt result <job_id>
 tet-mesh-opt cancel <job_id>
@@ -93,7 +101,7 @@ worker 是独立进程：提交方（Agent 进程）退出、崩溃都不影响�
 |---|---|
 | home | `--home` / `TET_MESH_OPT_HOME` > `pyproject.toml` 所在目录（工程模式）> `~/.tet-mesh-opt` |
 | runtime_directory（作业库 `.runtime`） | `TET_MESH_OPT_RUNTIME` > `config.toml` `[storage] runtime_directory` > `<home>/.runtime` |
-| 成果目录（模型输出） | 工具参数 `output_directory` / CLI `--output-directory` > 默认 `<输入文件目录>/mesh`；目录不存在自动创建，同名输出覆盖 |
+| 成果目录（模型输出） | STP：`output_directory` > 输入目录，输出 `<stem>-mesh.hm`，拒绝已有输出；HM：固定输入原路径，不能重定向到其它目录 |
 | `[storage] output_directory` | 仅作为历史配置保留；模型成果不再默认写入 `<home>/outputs` |
 | config.toml 本身 | `--config` / `TET_MESH_OPT_CONFIG` > `<home>/config.toml` |
 
@@ -113,9 +121,10 @@ queued → running → completed | partial | failed | cancelled | interrupted
 ```
 
 - `interrupted`：worker 异常退出，可能遗留原生进程；后续原生执行或重试会先做进程清理（`cleanup_required`）
-- `retry_job`：锁定输入哈希、参数与代码哈希；匹配时复用已验证的生成检查点，否则隔离重跑
-- 作业结束会删除执行文件（检查点、原生临时目录、日志等），仅保留结果回执与冻结输入（供重试）；调用一次 `job_result` 拿到最终结果后，冻结输入、回执与作业记录一并删除，之后 `status/log/retry` 该 job_id 不再存在
-- 输入/检查点/代码任何漂移都会拒绝执行（`CODE_VERSION_CHANGED` / `FROZEN_MODEL_CHANGED` 等），不会“差不多就跑”
+- `retry_job`：锁定输入哈希、参数与代码哈希，从原始 STP/HM 完整重跑；不复用已清理的检查点。HM 已原位交付导致哈希变化时，应重新 inspect 当前 HM 并选择适当操作
+- 作业终态后删除冻结输入、检查点、原生临时目录和日志；成功只保留最终 HM，失败只保留最近一个已验收的上一步 HM（无则原输入），结果记录 `fallback_path` / `fallback_sha256`
+- `job_result` 可重复读取；SQLite 服务记录保留，冻结输入、过程脚本、原生临时目录和日志删除，不返回已删除文件作为交付物
+- 输入或代码漂移都会拒绝执行（`CODE_VERSION_CHANGED` / `FROZEN_MODEL_CHANGED` 等），不会“差不多就跑”
 
 ## 验收声明边界
 

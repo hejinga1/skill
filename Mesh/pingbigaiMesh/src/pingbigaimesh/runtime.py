@@ -1,6 +1,7 @@
 """Vendored standard-library runtime. No dependency on other mesh projects."""
 from __future__ import annotations
 
+import copy
 import ctypes
 import hashlib
 import json
@@ -9,6 +10,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 import tomllib
 import uuid
@@ -19,9 +21,12 @@ from pathlib import Path
 from . import ENV_PREFIX, TOOL_PREFIX
 from .contracts import TOOLS, envelope, validate
 from .core import component_names, digest, make_plan, native_values, parameters, validate_plan
+from .delivery import apply_delivery_contract, cleanup_job, save_trusted_model, finish_terminal_job, recover_completed_result, write_final_publication, clear_final_publication
 
 RESOURCES = Path(__file__).with_name("native")
 TERMINAL = {"completed", "partial", "failed", "cancelled", "interrupted"}
+_TERMINAL_CACHE = {}
+_TERMINAL_CACHE_LOCK = threading.RLock()
 
 
 class ConfigurationError(ValueError):
@@ -36,7 +41,9 @@ class NativeError(RuntimeError):
 
 def code_digest():
     root, value = Path(__file__).parent, hashlib.sha256()
-    for path in sorted([*root.glob("*.py"), *RESOURCES.glob("*.tcl"), *RESOURCES.glob("*.json")]):
+    native_files = [path for path in RESOURCES.rglob("*") if path.is_file() and
+                    path.suffix.lower() in {".tcl", ".json"} and path.name != "provenance.json"]
+    for path in sorted([*root.glob("*.py"), *native_files]):
         value.update(path.relative_to(root).as_posix().encode())
         value.update(path.read_bytes())
     return value.hexdigest()
@@ -104,7 +111,7 @@ class Config:
         if not self.hypermesh_path and not override:
             raise ConfigurationError(f"Configure software.hypermesh_path in {self.config_path} or {ENV_PREFIX}_HYPERMESH_PATH")
         if not exe.is_file() or exe.name.lower() != "hmbatch.exe":
-            raise ConfigurationError("hypermesh_path must point to the licensed hmbatch.exe")
+            raise ConfigurationError("hypermesh_path must point to hmbatch.exe")
         if os.name != "nt":
             raise ConfigurationError("Native execution requires Windows HyperMesh 2020")
         if not str(short_path(self.runtime_directory)).isascii():
@@ -151,7 +158,7 @@ def terminate_owned(pid, birth):
     if not birth:
         if identity(pid):
             raise NativeError("PROCESS_CLEANUP_FAILED", "Process identity missing; retained recovery manifest")
-        return
+        raise NativeError("PROCESS_CLEANUP_FAILED", "Process identity missing; manual intervention required")
     if identity(pid) != birth:
         return
     if os.name == "nt":
@@ -170,39 +177,179 @@ def terminate_owned(pid, birth):
 
 
 @contextmanager
+def launch_native(manifest, command, **options):
+    import ctypes
+    from ctypes import wintypes
+    manifest = Path(manifest)
+    record = {"state": "launching", "token": uuid.uuid4().hex, "worker_pid": os.getpid(),
+              "worker_identity": identity(os.getpid()), "command": list(command)}
+    handle = None
+    kernel = None
+    proc, birth = None, None
+    manifest_written = False
+    try:
+        if os.name == "nt":
+            class SA(ctypes.Structure):
+                _fields_ = [("nLength", wintypes.DWORD), ("descriptor", wintypes.LPVOID), ("inherit", wintypes.BOOL)]
+            class Limits(ctypes.Structure):
+                _fields_ = [("process_time", ctypes.c_int64), ("job_time", ctypes.c_int64), ("flags", wintypes.DWORD),
+                            ("min_ws", ctypes.c_size_t), ("max_ws", ctypes.c_size_t), ("active", wintypes.DWORD),
+                            ("affinity", ctypes.c_size_t), ("priority", wintypes.DWORD), ("scheduling", wintypes.DWORD)]
+            class IO(ctypes.Structure):
+                _fields_ = [(name, ctypes.c_uint64) for name in ("read_ops", "write_ops", "other_ops", "read_bytes", "write_bytes", "other_bytes")]
+            class Info(ctypes.Structure):
+                _fields_ = [("basic", Limits), ("io", IO), ("process_memory", ctypes.c_size_t),
+                            ("job_memory", ctypes.c_size_t), ("peak_process", ctypes.c_size_t), ("peak_job", ctypes.c_size_t)]
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel.CreateJobObjectW.argtypes = [ctypes.POINTER(SA), wintypes.LPCWSTR]
+            kernel.CreateJobObjectW.restype = wintypes.HANDLE
+            kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+            kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+            kernel.IsProcessInJob.argtypes = [wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.BOOL)]
+            kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+            handle = kernel.CreateJobObjectW(None, None)
+            if not handle:
+                raise OSError(ctypes.get_last_error(), "CreateJobObjectW failed")
+            limits = Info()
+            limits.basic.flags = 0x2000
+            if not kernel.SetInformationJobObject(handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
+                raise OSError(ctypes.get_last_error(), "JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE unavailable")
+        atomic_json(manifest, record)
+        manifest_written = True
+        if os.name == "nt":
+            options["creationflags"] = options.get("creationflags", 0) | 0x00000004
+        proc = subprocess.Popen(command, **options)
+        if os.name == "nt":
+            process_handle = int(proc._handle)
+            if not kernel.AssignProcessToJobObject(handle, process_handle):
+                raise OSError(ctypes.get_last_error(), "AssignProcessToJobObject failed")
+            inside = wintypes.BOOL()
+            if not kernel.IsProcessInJob(process_handle, handle, ctypes.byref(inside)) or not inside.value:
+                raise OSError("Native process is not in the owned Job Object")
+        birth = identity(proc.pid)
+        atomic_json(manifest, {**record, "state": "running", "pid": proc.pid, "birth": birth,
+                               "identity": birth, "job_object": os.name == "nt"})
+        if not birth:
+            raise NativeError("PROCESS_CLEANUP_FAILED", "Native process identity could not be recorded; cleanup_required")
+        if os.name == "nt":
+            resume = ctypes.WinDLL("ntdll").NtResumeProcess
+            resume.argtypes = [wintypes.HANDLE]
+            resume.restype = ctypes.c_long
+            if resume(wintypes.HANDLE(int(proc._handle))):
+                raise OSError("NtResumeProcess failed")
+        yield proc, birth
+    except BaseException as exc:
+        if proc is not None:
+            try:
+                if birth:
+                    try:
+                        terminate_owned(proc.pid, birth)
+                    except (OSError, RuntimeError, subprocess.TimeoutExpired):
+                        pass
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait(timeout=20)
+            except (OSError, RuntimeError, subprocess.TimeoutExpired) as cleanup:
+                raise NativeError("PROCESS_CLEANUP_FAILED", f"Native launch failed and tree cleanup unconfirmed; cleanup_required: {exc}; {cleanup}") from exc
+        if manifest_written:
+            failed = {**record, "state": "failed", "error": str(exc)}
+            if proc is not None:
+                failed.update(pid=proc.pid, birth=birth, identity=birth, job_object=os.name == "nt")
+            try:
+                atomic_json(manifest, failed)
+            except (OSError, ValueError, TypeError) as manifest_error:
+                raise NativeError("PROCESS_CLEANUP_FAILED", f"Native launch cleanup confirmed but failure manifest could not be recorded; cleanup_required: {exc}; {manifest_error}") from exc
+        if isinstance(exc, NativeError):
+            raise
+        raise NativeError("PROCESS_CLEANUP_FAILED", f"Native launch failed; cleanup_required: {exc}") from exc
+    finally:
+        if handle:
+            kernel.CloseHandle(handle)
+
+
+def recover_process_record(path):
+    try:
+        record = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise NativeError("PROCESS_CLEANUP_FAILED", f"Malformed native process manifest; cleanup_required: {path}: {exc}") from exc
+    if not isinstance(record, dict):
+        raise NativeError("PROCESS_CLEANUP_FAILED", f"Malformed native process manifest; cleanup_required: {path}")
+    state = record.get("state")
+    if state == "launching":
+        raise NativeError("PROCESS_CLEANUP_FAILED", f"Native launch intent has no confirmed identity; cleanup_required/manual intervention: {path}")
+    pid, birth = record.get("pid"), record.get("birth", record.get("identity"))
+    if state in {"failed", "aborted"}:
+        if type(pid) is not int or pid <= 0:
+            return
+        current = identity(pid)
+        if current is None or (birth and current != str(birth)):
+            return
+        if not birth:
+            raise NativeError("PROCESS_CLEANUP_FAILED", f"Failed native process manifest has a live process without identity; cleanup_required/manual intervention: {path}")
+    elif type(pid) is not int or pid <= 0 or not birth:
+        raise NativeError("PROCESS_CLEANUP_FAILED", f"Native process identity is missing; cleanup_required/manual intervention: {path}")
+    terminate_owned(pid, str(birth))
+    if identity(pid) == str(birth):
+        raise NativeError("PROCESS_CLEANUP_FAILED", f"Owned native process is still alive; cleanup_required: {path}")
+
+
+@contextmanager
 def file_lock(path, timeout, cancelled=lambda: False):
+    """Cross-process exclusive lock for the shared native runtime."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a+b") as stream:
-        if stream.seek(0, 2) == 0:
-            stream.write(b"0")
-            stream.flush()
-        started, acquired = time.monotonic(), False
-        try:
-            while not acquired:
+    started = time.monotonic()
+    handle = None
+    try:
+        while True:
+            if cancelled():
+                raise InterruptedError("Cancelled while waiting for native lock")
+            try:
+                handle = path.open("a+b")
+                break
+            except OSError:
+                if time.monotonic() - started >= timeout:
+                    raise TimeoutError("Native lock timed out")
+                time.sleep(0.05)
+        if os.name == "nt":
+            import msvcrt
+            while True:
                 if cancelled():
                     raise InterruptedError("Cancelled while waiting for native lock")
-                stream.seek(0)
                 try:
-                    if os.name == "nt":
-                        import msvcrt
-                        msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
-                    else:
-                        import fcntl
-                        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    acquired = True
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
                 except OSError:
                     if time.monotonic() - started >= timeout:
                         raise TimeoutError("Native lock timed out")
                     time.sleep(0.05)
-            yield
-        finally:
-            if acquired:
-                stream.seek(0)
+        else:
+            import fcntl
+            while True:
+                if cancelled():
+                    raise InterruptedError("Cancelled while waiting for native lock")
+                try:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except OSError:
+                    if time.monotonic() - started >= timeout:
+                        raise TimeoutError("Native lock timed out")
+                    time.sleep(0.05)
+        yield
+    finally:
+        if handle is not None:
+            try:
+                handle.seek(0)
                 if os.name == "nt":
-                    msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+                    import msvcrt
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
                 else:
-                    fcntl.flock(stream, fcntl.LOCK_UN)
+                    import fcntl
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+            handle.close()
 
 
 def tcl_data(value):
@@ -224,16 +371,14 @@ def tcl_literal(value):
 
 
 class Store:
+    """Active jobs use SQLite; cleaned terminal jobs remain in process memory."""
     def __init__(self, root):
         self.root = Path(root)
-        self.root.mkdir(parents=True, exist_ok=True)
         self.path = self.root / "jobs.sqlite3"
-        with self.connection() as c:
-            c.execute("PRAGMA journal_mode=WAL")
-            c.execute("CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, operation TEXT, status TEXT, created REAL, cancel INTEGER DEFAULT 0, pid INTEGER DEFAULT 0, birth TEXT, request TEXT, config TEXT, result TEXT, retry_of TEXT)")
 
     @contextmanager
     def connection(self):
+        self.root.mkdir(parents=True, exist_ok=True)
         c = sqlite3.connect(self.path, timeout=30)
         c.row_factory = sqlite3.Row
         try:
@@ -242,12 +387,20 @@ class Store:
         finally:
             c.close()
 
-    def create(self, job_id, operation, request, config, retry_of=None):
+    def _ensure(self):
         with self.connection() as c:
-            c.execute("INSERT INTO jobs(id,operation,status,created,request,config,retry_of) VALUES(?,?,?,?,?,?,?)",
-                      (job_id, operation, "queued", time.time(), json.dumps(request, allow_nan=False), json.dumps(config), retry_of))
+            c.execute("PRAGMA journal_mode=WAL")
+            c.execute("CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, operation TEXT, status TEXT, created REAL, cancel INTEGER DEFAULT 0, pid INTEGER DEFAULT 0, birth TEXT, request TEXT, config TEXT, result TEXT, retry_of TEXT)")
 
-    def get(self, job_id):
+    @staticmethod
+    def _key(root, job_id):
+        return str(Path(root).resolve()), job_id
+
+    def _cache(self, job_id):
+        with _TERMINAL_CACHE_LOCK:
+            return copy.deepcopy(_TERMINAL_CACHE.get(self._key(self.root, job_id)))
+
+    def _read(self, job_id):
         with self.connection() as c:
             row = c.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
         if row is None:
@@ -257,16 +410,46 @@ class Store:
             job[key] = json.loads(job[key]) if job[key] else None
         return job
 
+    def _remember(self, job_id):
+        job = self._read(job_id)
+        if job["status"] in TERMINAL:
+            with _TERMINAL_CACHE_LOCK:
+                _TERMINAL_CACHE[self._key(self.root, job_id)] = copy.deepcopy(job)
+        return job
+
+    def create(self, job_id, operation, request, config, retry_of=None):
+        self._ensure()
+        with self.connection() as c:
+            c.execute("INSERT INTO jobs(id,operation,status,created,request,config,retry_of) VALUES(?,?,?,?,?,?,?)",
+                      (job_id, operation, "queued", time.time(), json.dumps(request, allow_nan=False), json.dumps(config), retry_of))
+
+    def get(self, job_id):
+        cached = self._cache(job_id)
+        if cached is not None:
+            return cached
+        self._ensure()
+        return self._read(job_id)
+
     def list(self, limit=200):
+        if not self.path.exists():
+            with _TERMINAL_CACHE_LOCK:
+                rows = [copy.deepcopy(job) for (root, _), job in _TERMINAL_CACHE.items()
+                        if root == str(self.root.resolve())]
+            return sorted(rows, key=lambda job: job["created"], reverse=True)[:limit]
+        self._ensure()
         with self.connection() as c:
             ids = [r[0] for r in c.execute("SELECT id FROM jobs ORDER BY created DESC LIMIT ?", (limit,))]
         return [self.get(i) for i in ids]
 
     def owner(self, job_id, pid, birth):
+        if not birth:
+            return
+        self._ensure()
         with self.connection() as c:
             c.execute("UPDATE jobs SET pid=?,birth=? WHERE id=? AND status='queued' AND pid=0", (pid, birth, job_id))
 
     def claim(self, job_id):
+        self._ensure()
         with self.connection() as c:
             return bool(c.execute("UPDATE jobs SET status='running',pid=?,birth=? WHERE id=? AND status='queued' AND cancel=0",
                                   (os.getpid(), identity(os.getpid()), job_id)).rowcount)
@@ -274,16 +457,62 @@ class Store:
     def finish(self, job_id, result):
         if result["status"] not in TERMINAL:
             raise ValueError("Terminal status required")
+        self._ensure()
         with self.connection() as c:
             c.execute("UPDATE jobs SET status=?,result=? WHERE id=?", (result["status"], json.dumps(result, allow_nan=False), job_id))
+        self._remember(job_id)
 
     def cancel(self, job_id):
-        self.get(job_id)
+        job = self.get(job_id)
+        if job["status"] in TERMINAL:
+            return False
+        self._ensure()
         with self.connection() as c:
             result = json.dumps(envelope(success=False, status="cancelled", job_id=job_id, error_code="CANCELLED"))
             if c.execute("UPDATE jobs SET status='cancelled',cancel=1,result=? WHERE id=? AND status='queued'", (result, job_id)).rowcount:
+                self._remember(job_id)
                 return True
-            return bool(c.execute("UPDATE jobs SET cancel=1 WHERE id=? AND status='running'", (job_id,)).rowcount)
+            changed = bool(c.execute("UPDATE jobs SET cancel=1 WHERE id=? AND status='running'", (job_id,)).rowcount)
+        if changed:
+            self._remember(job_id)
+        return changed
+
+
+def _runtime_idle(store):
+    return not any(job["status"] not in TERMINAL or (job.get("result") or {}).get("cleanup_required") or
+                   (job.get("result") or {}).get("intermediate_files") != "cleaned"
+                   for job in store.list(2147483647))
+
+
+def cleanup_runtime_if_idle(store):
+    """Delete the active-job ledger only while holding the native lock."""
+    with file_lock(Path(store.root) / "native.lock", 30):
+        if not _runtime_idle(store):
+            return False
+        # Submissions take the same lock before creating their job record.
+        if not _runtime_idle(store):
+            return False
+        jobs = store.list(2147483647)
+        with _TERMINAL_CACHE_LOCK:
+            for job in jobs:
+                _TERMINAL_CACHE[Store._key(store.root, job["id"])] = copy.deepcopy(job)
+        root = Path(store.root)
+        for name in ("jobs.sqlite3", "jobs.sqlite3-wal", "jobs.sqlite3-shm"):
+            try:
+                (root / name).unlink(missing_ok=True)
+            except OSError:
+                return False
+        for folder in (root / "jobs", root):
+            try:
+                folder.rmdir()
+            except OSError:
+                pass
+        return True
+
+
+def remove_idle_runtime_lock(store):
+    """Keep the lock inode stable; unlinking it can split concurrent waiters."""
+    return False
 
 
 def native_environment(exe, folder):
@@ -305,7 +534,9 @@ def run_native(config, directory, operation, source, plan, cancelled):
     resources = directory / "resources"
     if not resources.exists():
         shutil.copytree(RESOURCES, resources)
-    if any(not (resources / p.name).is_file() or digest(resources / p.name) != digest(p) for p in RESOURCES.iterdir() if p.is_file()):
+    packaged = [p for p in RESOURCES.rglob("*") if p.is_file()]
+    if any(not (resources / p.relative_to(RESOURCES)).is_file() or
+           digest(resources / p.relative_to(RESOURCES)) != digest(p) for p in packaged):
         raise NativeError("CODE_VERSION_CHANGED", "Copied native assets differ from packaged assets")
     report, script = folder / "report.json", folder / "bootstrap.tcl"
     values = {**native_values(plan), "operation": operation, "input": str(short_path(source)),
@@ -317,15 +548,9 @@ def run_native(config, directory, operation, source, plan, cancelled):
     report.unlink(missing_ok=True)
     exe = Path(config.hypermesh_path)
     with (folder / "native.log").open("wb") as log:
-        proc = subprocess.Popen([str(exe), "-tcl", str(short_path(script))], cwd=short_path(folder), env=native_environment(exe, short_path(folder)),
-                                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, **process_options())
-        birth = identity(proc.pid)
-        try:
-            atomic_json(folder / "native-process.json", {"pid": proc.pid, "birth": birth})
-            if not birth:
-                proc.kill()
-                proc.wait(timeout=20)
-                raise NativeError("PROCESS_CLEANUP_FAILED", "Could not record native process identity")
+        with launch_native(folder / "native-process.json", [str(exe), "-tcl", str(short_path(script))],
+                           cwd=short_path(folder), env=native_environment(exe, short_path(folder)),
+                           stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, **process_options()) as (proc, birth):
             started = time.monotonic()
             while proc.poll() is None:
                 reason = "CANCELLED" if cancelled() else "NATIVE_TIMEOUT" if time.monotonic() - started >= config.timeout_seconds else None
@@ -334,11 +559,6 @@ def run_native(config, directory, operation, source, plan, cancelled):
                     proc.wait(timeout=20)
                     raise NativeError(reason, "Native execution stopped; output not published")
                 time.sleep(0.05)
-        except BaseException:
-            if proc.poll() is None:
-                terminate_owned(proc.pid, birth)
-                proc.wait(timeout=20)
-            raise
     if cancelled():
         raise NativeError("CANCELLED", "Cancelled before native acceptance")
     if not report.is_file():
@@ -349,7 +569,10 @@ def run_native(config, directory, operation, source, plan, cancelled):
     return result
 
 
-def publish_model(source, destination):
+def publish_model(source, destination, **options):
+    if options:
+        from .publication import publish_mesh
+        return publish_mesh(source, destination, **options)
     destination = Path(destination)
     temporary = destination.with_name(destination.name + "." + uuid.uuid4().hex + ".tmp")
     try:
@@ -369,8 +592,7 @@ def publish_model(source, destination):
 
 def recover_native(directory):
     for path in Path(directory).glob("*/native-process.json"):
-        record = json.loads(path.read_text(encoding="utf-8"))
-        terminate_owned(record["pid"], record.get("birth"))
+        recover_process_record(path)
 
 
 def execute_job(store, job, executor=run_native):
@@ -391,8 +613,28 @@ def execute_job(store, job, executor=run_native):
             dead = bool(other["pid"]) and identity(other["pid"]) != other["birth"]
             abandoned = not other["pid"] and time.time() - other["created"] >= 300
             if (other["result"] or {}).get("cleanup_required") or (other["status"] in {"queued", "running", "interrupted"} and (dead or abandoned)):
-                recover_native(other["request"]["directory"])
-                store.finish(other["id"], envelope(success=False, status="interrupted", job_id=other["id"], cleanup_required=False))
+                other_directory = Path(other["request"]["directory"])
+                recover_native(other_directory)
+                failed = other.get("result")
+                if not isinstance(failed, dict) or failed.get("status") == "interrupted":
+                    failed = recover_completed_result(other["id"], other["request"]["plan"], other_directory) or failed
+                if not isinstance(failed, dict):
+                    failed = envelope(success=False, status="interrupted", job_id=other["id"],
+                                      error_code="WORKER_INTERRUPTED", cleanup_required=False)
+                failed = apply_delivery_contract(failed, other["request"]["plan"], job_directory=other_directory)
+                failed.update(cleanup_required=True, intermediate_files="cleanup_required")
+                store.finish(other["id"], failed)
+                if "delivery_error" in failed:
+                    continue
+                try:
+                    cleanup_job(other_directory)
+                except OSError as exc:
+                    failed.update(cleanup_required=True, error_code="CLEANUP_FAILED",
+                                  error=f"Failed to delete intermediate files: {exc}", intermediate_files="cleanup_required")
+                    store.finish(other["id"], failed)
+                else:
+                    failed.update(cleanup_required=False, intermediate_files="cleaned")
+                    store.finish(other["id"], failed)
         check()
         native = executor(config, directory, job["operation"], Path(request["frozen_input"]), plan, cancelled)
         check()
@@ -419,16 +661,32 @@ def execute_job(store, job, executor=run_native):
             required.append("quality_passed")
         if any(receipt.get(k) is not True for k in required):
             raise NativeError("VALIDATION_FAILED", "Independent reload/quality/preservation failed")
-        output_sha = publish_model(working, plan["output_path"])
         if pending:
-            return envelope(success=True, status="partial", job_id=job["id"], stage=plan["stage"],
+            return apply_delivery_contract(envelope(success=False, status="partial", job_id=job["id"], stage=plan["stage"],
                             meshing_status="surface_pending", validation_status="not_passed", validation_passed=False,
-                            pending=True, resume_stage="volume", output_path=plan["output_path"], output_sha256=output_sha,
-                            input_sha256=plan["input_sha256"], code_sha256=plan["code_sha256"], native=native,
-                            validation=receipt, solver_ready=False)
-        return envelope(success=True, status="completed", job_id=job["id"], stage=plan["stage"], meshing_status="passed",
-                        validation_status="passed", validation_passed=True, output_path=plan["output_path"], output_sha256=output_sha,
-                        input_sha256=plan["input_sha256"], code_sha256=plan["code_sha256"], native=native, validation=receipt, solver_ready=False)
+                            pending=True, required_input_state="input HM must contain saved source shell mesh", input_sha256=plan["input_sha256"],
+                            code_sha256=plan["code_sha256"], native=native, validation=receipt, solver_ready=False,
+                            error_code="SURFACE_QUALITY_FAILED", error="Surface quality failed; returning the previous trusted HM"),
+                            plan, job_directory=directory)
+        snapshot = save_trusted_model(directory, working, plan["stage"], receipt, expected_sha256=hashes[0])
+        accepted = directory / snapshot["path"]
+        if cancelled():
+            raise NativeError("CANCELLED", "Cancelled before final publication")
+        write_final_publication(job["id"], plan["output_path"], snapshot["sha256"], directory)
+        try:
+            output_sha = publish_model(accepted, plan["output_path"],
+                in_place=bool(plan.get("in_place_hm")),
+                expected_input_sha256=plan["input_sha256"], expected_mesh_sha256=snapshot["sha256"],
+                job_directory=directory, cancelled=cancelled)
+        except BaseException:
+            clear_final_publication(directory)
+            raise
+        result = envelope(success=True, status="completed", job_id=job["id"], stage=plan["stage"], meshing_status="passed",
+                          validation_status="passed", validation_passed=True, output_path=plan["output_path"], output_sha256=output_sha,
+                          input_sha256=plan["input_sha256"], code_sha256=plan["code_sha256"], native=native, validation=receipt, solver_ready=False)
+        if plan.get("in_place_hm"):
+            result.update(input_sha256_before=plan["input_sha256"], input_sha256_after=output_sha, input_modified=output_sha != plan["input_sha256"])
+        return result
 
 
 class API:
@@ -447,19 +705,31 @@ class API:
             args = validate(name, {} if arguments is None else arguments)
             action = name.removeprefix(TOOL_PREFIX + "_")
             if action == "runtime_info":
-                result = {"success": True, "status": "ready" if self.config.hypermesh_path and Path(self.config.hypermesh_path).is_file() and os.name == "nt" else "needs_configuration",
-                          "configuration": self.config.dump(), "code_sha256": code_digest(),
-                          "provenance": json.loads((RESOURCES / "provenance.json").read_text(encoding="utf-8")),
-                          "native_verified": json.loads((RESOURCES / "provenance.json").read_text(encoding="utf-8")).get("native_end_to_end_verified", False),
-                          "availability_scope": "configuration/file existence only", "units": "model_units", "tool_count": len(TOOLS)}
+                provenance = json.loads((RESOURCES / "provenance.json").read_text(encoding="utf-8"))
+                executable = Path(self.config.hypermesh_path) if self.config.hypermesh_path else None
+                configured = bool(executable and executable.is_file() and executable.name.lower() == "hmbatch.exe" and os.name == "nt")
+                current_code = code_digest()
+                native_verified = bool(provenance.get("native_end_to_end_verified") and
+                                       provenance.get("verified_code_sha256") == current_code)
+                result = {"success": True, "status": "ready" if configured else "needs_configuration",
+                          "configuration": self.config.dump(), "code_sha256": current_code,
+                          "provenance": provenance, "native_verified": native_verified,
+                          "availability_scope": "configuration/file existence only", "units": "model_units", "tool_count": len(TOOLS),
+                          "scope": "mesh_only", "input_formats": [".hm", ".stp", ".step"],
+                          "output_contract": "stp_stem_mesh_hm_or_hm_in_place_single_hm",
+                          "gui": False, "default_parameters": True,
+                          "failure_contract": "previous_trusted_hm_or_input_or_zero_for_stp", "license_check": False,
+                          "rejected_tasks": ["geometry_repair", "material", "property", "contact", "friction", "binding",
+                                             "load", "solver", "hpc", "postprocess", "cad_semantic_repair"]}
             elif action == "plan":
                 result = {"success": True, "status": "planned", "plan": make_plan(**args)}
             elif action == "run":
                 result = self.submit("run", validate_plan(args["plan"], args["confirmed"]), args["hypermesh_path"])
             elif action in {"inspect", "check"}:
-                source = Path(args["input_path"]).expanduser().resolve(strict=True)
-                if not source.is_file() or source.suffix.lower() != ".hm" or not source.stat().st_size:
-                    raise ValueError("input_path must be a nonempty HM file")
+                from .publication import model_input
+                source = model_input(args["input_path"])
+                if action == "check" and source.suffix.lower() != ".hm":
+                    raise ValueError("check requires an HM input")
                 plan = {"input_path": str(source), "input_sha256": digest(source), "code_sha256": code_digest(),
                         "component_names": component_names(args["component_names"]), "parameters": parameters(args.get("parameters", {}))}
                 result = self.submit(action, plan, args["hypermesh_path"])
@@ -467,6 +737,20 @@ class API:
                 job = self.observe(args["job_id"])
                 result = {"success": True, "job_id": job["id"], "status": job["status"], "operation": job["operation"]}
                 if action == "job_result":
+                    if job["status"] in TERMINAL:
+                        if (job["result"] or {}).get("cleanup_required"):
+                            try:
+                                with file_lock(Path(self.config.runtime_directory) / "native.lock", self.config.lock_timeout_seconds):
+                                    recover_native(Path(job["request"]["directory"]))
+                                job["result"]["intermediate_files"] = "cleanup_required"
+                            except (NativeError, OSError, TimeoutError, subprocess.TimeoutExpired, ValueError, KeyError) as exc:
+                                job["result"].update(cleanup_required=True, error_code="PROCESS_CLEANUP_FAILED", error=str(exc))
+                        store = self.store
+                        job["result"] = finish_terminal_job(store, job, job["request"]["plan"],
+                                                            job["request"]["directory"])
+                        if cleanup_runtime_if_idle(store):
+                            remove_idle_runtime_lock(store)
+                        result["status"] = job["result"]["status"]
                     result["result"] = job["result"]
                 else:
                     path = Path(job["request"]["directory"]) / "progress.json"
@@ -477,14 +761,25 @@ class API:
             elif action == "job_log":
                 directory = Path(self.store.get(args["job_id"])["request"]["directory"])
                 logs = {}
-                for path in [directory / "worker.log", *directory.glob("*/native.log")]:
+                for path in directory.glob("*/native.log"):
                     if path.is_file():
                         with path.open("rb") as stream:
                             stream.seek(max(0, path.stat().st_size - 512000))
                             logs[path.relative_to(directory).as_posix()] = "\n".join(stream.read().decode("utf-8", errors="replace").splitlines()[-args["lines"]:])
                 result = {"success": True, "logs": logs, "job_id": args["job_id"]}
             elif action == "cancel_job":
-                result = {"success": True, "job_id": args["job_id"], "cancel_requested": self.store.cancel(args["job_id"])}
+                requested = self.store.cancel(args["job_id"])
+                job = self.store.get(args["job_id"])
+                if requested and job["status"] == "cancelled":
+                    store = self.store
+                    final = finish_terminal_job(store, job, job["request"]["plan"], job["request"]["directory"])
+                    if cleanup_runtime_if_idle(store):
+                        remove_idle_runtime_lock(store)
+                    result = {"success": True, "job_id": args["job_id"], "status": final["status"],
+                              "cancel_requested": requested, "result": final}
+                else:
+                    result = {"success": True, "job_id": args["job_id"], "status": job["status"],
+                              "cancel_requested": requested}
             elif action == "retry_job":
                 if args["confirmed"] is not True:
                     raise ValueError("explicit confirmation required for retry")
@@ -494,8 +789,17 @@ class API:
                 plan = job["request"]["plan"]
                 if job["operation"] == "run":
                     validate_plan(plan, True)
-                if code_digest() != plan["code_sha256"] or digest(plan["input_path"]) != plan["input_sha256"] or digest(job["request"]["frozen_input"]) != plan["input_sha256"]:
-                    raise ValueError("Input/code changed; create a new plan")
+                if code_digest() != plan["code_sha256"]:
+                    raise ValueError("Code changed; create a new plan")
+                if plan.get("in_place_hm"):
+                    current_input = digest(plan["input_path"])
+                    accepted = (job.get("result") or {}).get("output_sha256")
+                    if current_input != plan["input_sha256"] and current_input != accepted:
+                        raise ValueError("Input changed; create a new plan")
+                elif digest(plan["input_path"]) != plan["input_sha256"]:
+                    raise ValueError("Input changed; create a new plan")
+                if (job["result"] or {}).get("cleanup_required"):
+                    raise ValueError("Previous job still requires native process cleanup; retry refused")
                 result = self.submit(job["operation"], plan, config=Config(**job["config"]), retry_of=job["id"])
             else:
                 result = {"success": True, "jobs": [{k: j[k] for k in ("id", "operation", "status", "created", "retry_of")} for j in self.store.list(args["limit"])]}
@@ -507,9 +811,14 @@ class API:
     def submit(self, operation, plan, override=None, config=None, retry_of=None):
         config = (config or self.config).preflight(override)
         job_id = uuid.uuid4().hex[:24]
+        runtime_lock = Path(config.runtime_directory) / "native.lock"
+        with file_lock(runtime_lock, config.lock_timeout_seconds):
+            return self._submit_locked(operation, plan, config, retry_of, job_id)
+
+    def _submit_locked(self, operation, plan, config, retry_of, job_id):
         directory = Path(config.runtime_directory) / "jobs" / job_id
         directory.mkdir(parents=True, exist_ok=False)
-        frozen = directory / "input.hm"
+        frozen = directory / ("input" + Path(plan["input_path"]).suffix.lower())
         try:
             shutil.copy2(plan["input_path"], frozen)
             if digest(frozen) != plan["input_sha256"] or digest(plan["input_path"]) != plan["input_sha256"]:
@@ -524,16 +833,34 @@ class API:
         try:
             env = os.environ.copy()
             env["PYTHONPATH"] = str(Path(__file__).parent.parent) + os.pathsep + env.get("PYTHONPATH", "")
-            with (directory / "worker.log").open("ab") as log:
-                proc = subprocess.Popen([sys.executable, "-m", __package__ + ".worker", "--runtime", config.runtime_directory, "--job-id", job_id],
-                                        cwd=directory, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                        **({"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else process_options()))
+            proc = subprocess.Popen([sys.executable, "-B", "-m", __package__ + ".worker", "--runtime", config.runtime_directory, "--job-id", job_id],
+                                    cwd=Path(__file__).resolve().parent.parent, env=env,
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    **({"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else process_options()))
             birth = identity(proc.pid)
             if birth:
                 store.owner(job_id, proc.pid, birth)
         except OSError as exc:
-            store.finish(job_id, envelope(success=False, status="failed", job_id=job_id, error_code="WORKER_START_FAILED", error=str(exc)))
-            raise
+            failure = apply_delivery_contract(envelope(success=False, status="failed", job_id=job_id,
+                error_code="WORKER_START_FAILED", error=str(exc)), plan)
+            store.finish(job_id, failure)
+            try:
+                cleanup_job(directory)
+            except OSError as cleanup_exc:
+                failure.update(cleanup_required=True, error_code="CLEANUP_FAILED",
+                               error=f"Worker start failed: {exc}; cleanup failed: {cleanup_exc}",
+                               intermediate_files="cleanup_required")
+                store.finish(job_id, failure)
+            else:
+                failure["intermediate_files"] = "cleaned"
+                store.finish(job_id, failure)
+            if not _runtime_idle(store):
+                remove_idle_runtime_lock(store)
+            return {"success": False, "status": "failed", "job_id": job_id,
+                    "error_code": failure["error_code"], "error": failure["error"],
+                    "fallback_path": failure.get("fallback_path"),
+                    "fallback_sha256": failure.get("fallback_sha256"),
+                    "intermediate_files": failure.get("intermediate_files")}
         return {"success": True, "status": "queued", "job_id": job_id, "input_sha256": plan["input_sha256"]}
 
     def observe(self, job_id):
@@ -541,14 +868,18 @@ class API:
         dead = bool(job["pid"]) and identity(job["pid"]) != job["birth"]
         abandoned = not job["pid"] and time.time() - job["created"] >= 300
         if job["status"] in {"queued", "running"} and (dead or abandoned):
+            directory = Path(job["request"]["directory"])
             try:
-                result = json.loads((Path(job["request"]["directory"]) / "result.json").read_text(encoding="utf-8"))
+                result = json.loads((directory / "result.json").read_text(encoding="utf-8"))
                 if type(result) is not dict or result.get("job_id") != job_id or result.get("status") not in TERMINAL:
                     raise ValueError("Invalid receipt")
             except (OSError, ValueError):
-                result = envelope(success=False, status="interrupted", job_id=job_id, cleanup_required=True, error_code="WORKER_INTERRUPTED")
-            self.store.finish(job_id, result)
-            job = self.store.get(job_id)
+                result = recover_completed_result(job_id, job["request"]["plan"], directory)
+                if result is None:
+                    result = envelope(success=False, status="interrupted", job_id=job_id, cleanup_required=True, error_code="WORKER_INTERRUPTED")
+            job = {**job, "status": result["status"], "result": result}
+            job["result"] = finish_terminal_job(self.store, job, job["request"]["plan"], directory)
+            job["status"] = job["result"]["status"]
         return job
 
 
@@ -573,5 +904,8 @@ def worker_main(argv=None):
                                      "diagnostic_model": str(Path(job["request"]["directory"]) / "working.hm") if (Path(job["request"]["directory"]) / "working.hm").is_file() else None},
                           cleanup_required=code == "PROCESS_CLEANUP_FAILED")
         print(f"{code}: {exc}", flush=True)
-    atomic_json(Path(job["request"]["directory"]) / "result.json", result)
-    store.finish(job["id"], result)
+    result = apply_delivery_contract(result, job["request"]["plan"], job_directory=job["request"]["directory"])
+    directory = Path(job["request"]["directory"])
+    atomic_json(directory / "result.json", result)
+    finish_terminal_job(store, {**job, "status": result["status"], "result": result},
+                        job["request"]["plan"], directory)

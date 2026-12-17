@@ -427,6 +427,27 @@ proc ::Batch::SyncMeshTreeFromStep1 {} {
     ::Batch::Log INFO "网格表已同步：$synced 个参与组件"
 }
 
+# ThreeBar 只创建并划分三杆；其他参与组件必须由上游网格流程完成。
+proc ::Batch::ValidateExternalMeshes {participating} {
+    set missing {}
+    foreach compName $participating {
+        if {[::ThreeRodBendStep1::IsBuiltInRodComponent $compName]} { continue }
+        if {[catch {
+            lassign [::ThreeRodBendStep1::GetMeshElementTypes $compName] hasMesh meshStatus
+        } message]} {
+            lappend missing "$compName（无法读取网格状态：$message）"
+            continue
+        }
+        if {!$hasMesh} {
+            lappend missing "$compName（$meshStatus）"
+        }
+    }
+    if {[llength $missing] > 0} {
+        error "以下参与组件缺少网格；ThreeBar 不负责非三杆组件网格划分，请先由上游网格技能处理：\n[join $missing \n]"
+    }
+    return 1
+}
+
 # ============================================================================
 # 六、参数写入向导命名空间
 # ============================================================================
@@ -780,6 +801,14 @@ proc ::Batch::ActionBuildCase {} {
     ::Batch::EnsureModules
     ::Batch::InstrumentExport
 
+    if {!$updateOnly} {
+        # 非三杆组件必须由上游网格技能完成；本流程只创建并划分三杆。
+        ::Batch::Log INFO "== 外部组件网格检查 =="
+        if {[catch {::Batch::ValidateExternalMeshes $kept} err]} {
+            error "外部组件网格检查失败：$err"
+        }
+    }
+
     # 塑胶中框改名（在副本上做）
     set renameTo [::Batch::Get rename_plastic_to ""]
     if {$renameTo ne ""} {
@@ -838,14 +867,9 @@ proc ::Batch::ActionBuildCase {} {
     set meshSummary ""
 
     if {!$updateOnly} {
-        # 第 2 步 网格（已有网格的会被向导自动跳过）
-        ::Batch::Log INFO "== 网格划分 =="
-        if {[catch {::ThreeRodBendStep1::RunMeshDivision} err]} {
-            error "网格划分失败：$err"
-        }
-        set meshSummary $::ThreeRodBendStep1::StatusText
-        ::Batch::Log INFO "网格：$meshSummary"
-        lappend steps 网格划分
+        set meshSummary "非三杆组件使用上游已有网格；三杆由本流程创建并划分"
+        ::Batch::Log INFO $meshSummary
+        lappend steps 外部网格检查
 
         # 第 3 步 材料属性
         ::Batch::Log INFO "== 材料属性 =="

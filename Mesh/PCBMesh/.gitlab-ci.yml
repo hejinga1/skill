@@ -1,13 +1,14 @@
+# Source, package and installed-wheel verification. No native software or publishing.
 stages: [verify]
+
 verify-delivery:
   stage: verify
   tags: [windows, python]
+  timeout: 30m
   script:
-    - python -m pip install ".[mcp,test]" wheel
-    - python -m pytest tests -q -p no:cacheprovider
-    - python -m pip wheel . --no-deps --no-build-isolation --wheel-dir dist
-    - python scripts/verify-wheel.py
-    - python scripts/verify-portability.py
+    - python scripts/ci_verify.py
   artifacts:
-    paths: [dist/]
+    when: on_success
     expire_in: 14 days
+    paths:
+      - dist/ci/

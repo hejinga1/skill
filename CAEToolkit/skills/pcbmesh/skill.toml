@@ -1,0 +1,11 @@
+id = "pcbmesh"
+version = "0.2.0"
+type = "project"
+description = "Mesh PCB, chip, solder and film stages from an HM input."
+
+[capabilities]
+provides = ["mesh.pcb", "mesh.chip", "mesh.solder"]
+requires = []
+
+[compatibility]
+agents = ["multica", "generic"]

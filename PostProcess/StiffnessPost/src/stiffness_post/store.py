@@ -91,6 +91,12 @@ class Store:
             conn.execute("UPDATE jobs SET owner_pid=?,owner_identity=?,updated=? WHERE id=? AND status='queued' AND owner_pid=0",
                          (pid, identity, now(), job_id))
 
+    def save_result(self, job_id, result):
+        """Persist recovery data without declaring completion before cleanup."""
+        with self.connection() as conn:
+            conn.execute("UPDATE jobs SET result=?,updated=? WHERE id=?",
+                         (json.dumps(result, allow_nan=False), now(), job_id))
+
     def finish(self, job_id, result):
         if result["status"] not in TERMINAL:
             raise ValueError("Not a terminal result")

@@ -33,7 +33,7 @@ def load_config(path: str | Path | None = None) -> dict[str, Any]:
 
 def ensure_runtime(cfg: dict) -> dict:
     paths = {}
-    for key in ("hmbatch_path", "simlab_path", "template_path"):
+    for key in ("hmbatch_path", "template_path"):
         raw = cfg.get(key)
         if not isinstance(raw, (str, Path)) or not str(raw).strip():
             raise RuntimeError3Bar(f"{key} must be configured as a nonempty path")
@@ -41,6 +41,12 @@ def ensure_runtime(cfg: dict) -> dict:
         if not path.is_file() or not path.stat().st_size:
             raise RuntimeError3Bar(f"{key} executable/template file missing or empty: {path}")
         paths[key] = str(path.resolve())
+    simlab = cfg.get("simlab_path")
+    if simlab is not None and str(simlab).strip():
+        path = Path(simlab).expanduser()
+        if not path.is_file() or not path.stat().st_size:
+            raise RuntimeError3Bar(f"simlab_path executable missing or empty: {path}")
+        paths["simlab_path"] = str(path.resolve())
     supplied = cfg.get("timeouts", {})
     if not isinstance(supplied, dict) or set(supplied) - ACTIONS:
         raise RuntimeError3Bar("timeouts must contain only known native actions")
@@ -112,6 +118,68 @@ def _write_outcome(root, value):
     (root / "outcome.json").write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def _claim_path(path: Path) -> None:
+    (path / ".threebar-owned").write_text(str(os.getpid()), encoding="ascii")
+
+
+def _claimed_paths(cfg: dict) -> set[Path]:
+    base = Path(ensure_runtime(cfg)["diagnostics_dir"])
+    if not base.is_dir():
+        return set()
+    owned = set()
+    for path in base.glob("threebar_*"):
+        if not path.is_dir() or path.is_symlink():
+            continue
+        claim = path / ".threebar-owned"
+        if claim.is_file() and claim.read_text(encoding="ascii").strip() == str(os.getpid()):
+            owned.add(path.resolve())
+    return owned
+
+
+def create_workspace(cfg: dict) -> Path:
+    """Create an owned temporary workspace under the configured diagnostics root."""
+    config = ensure_runtime(cfg)
+    base = Path(config["diagnostics_dir"])
+    base.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path = Path(tempfile.mkdtemp(prefix="threebar_work_", dir=base))
+    _claim_path(path)
+    return path
+
+
+def cleanup_diagnostics(cfg: dict, paths) -> list[str]:
+    """Delete only diagnostics roots created by this ThreeBar runtime."""
+    config = ensure_runtime(cfg)
+    base = Path(config["diagnostics_dir"]).resolve()
+    owned = []
+    for raw in paths:
+        if not raw:
+            continue
+        path = Path(raw)
+        if path.is_symlink():
+            raise RuntimeError3Bar("refusing to clean symlinked diagnostics path: " + str(path))
+        try:
+            resolved = path.resolve()
+        except OSError as exc:
+            raise RuntimeError3Bar("cannot resolve diagnostics path: " + str(path)) from exc
+        if resolved.parent != base or not resolved.name.startswith("threebar_") or resolved not in _claimed_paths(cfg):
+            raise RuntimeError3Bar("refusing to clean unowned diagnostics path: " + str(path))
+        owned.append(resolved)
+    for path in owned:
+        if path.exists() and (path.is_symlink() or not path.is_dir()):
+            raise RuntimeError3Bar("diagnostics path is not a directory: " + str(path))
+    removed = []
+    for path in owned:
+        if not path.exists():
+            continue
+        shutil.rmtree(path)
+        removed.append(str(path))
+    try:
+        base.rmdir()
+    except OSError:
+        pass
+    return removed
+
+
 class NativeRunner:
     def __init__(self, cfg: dict):
         self.cfg = cfg
@@ -123,6 +191,7 @@ class NativeRunner:
         base = Path(config["diagnostics_dir"])
         base.mkdir(parents=True, exist_ok=True, mode=0o700)
         root = Path(tempfile.mkdtemp(prefix=f"threebar_{action}_", dir=base))
+        _claim_path(root)
         scripts = root / "scripts"
         proc = None
         stopped = False
@@ -137,7 +206,9 @@ class NativeRunner:
             driver.write_text(original.replace(prior, "        set action", 1), encoding="utf-8")
             (scripts / "hypermesh.ini").write_text(config["template_path"].replace("\\", "/") + "\n", encoding="utf-8")
             env = dict(os.environ)
-            env.update(BATCH_SCRIPT_DIR=str(scripts), NEWTETMESH_SIMLAB_PATH=config["simlab_path"],
+            env.update(BATCH_SCRIPT_DIR=str(scripts), NEWTETMESH_SIMLAB_PATH=config.get("simlab_path", ""),
+                       NEWTETMESH_TASK_DIR=str(root / "newtetmesh"),
+                       THREEBAR_INP_EXPORT_DIR=str(root / "inp-export"),
                        BATCH_INPUT=str(root / "request.txt"), BATCH_OUTPUT=str(root / "response.txt"),
                        BATCH_LOG=str(root / "native.log"))
             payload = {**params, "action": action, "material_mapping_csv": str(scripts / "Mat/MaterialMapping.csv"),

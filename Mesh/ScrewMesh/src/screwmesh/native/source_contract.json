@@ -1,0 +1,29 @@
+{
+  "source_file": "Screwmesh.tcl",
+  "source_sha256": "3a6b9c5f5707f4e226bac58cf76cd2a6a3ce28d7b03d8cf1a371007a8041143d",
+  "core_files": ["screw_core.tcl", "structure_tet.tcl"],
+  "gui_excluded": ["CreateUserPanel", "::Screwmesh::Savehm", "::Screwmesh::SelectComp", "DropProcessScrewmesh"],
+  "procedure_count": 21,
+  "procedures_sha256": "4aedef292c7c30ae89b6e4035067c7d42356ec88b0db39f97024d7a21d70883c",
+  "entrypoints": {
+    "screws": "::Screwmesh::GenScrewAndHole",
+    "structure_tet": "::Screwmesh::ScrewMesh"
+  },
+  "default_parameters": {
+    "mesh_size": 0.5,
+    "mesh_min_size": 0.025,
+    "collapse": 0.1,
+    "holnum": 8,
+    "head_layers": 1
+  },
+  "upstream_procedure_defaults": {
+    "headLayers": 2,
+    "note": "Public bridge default is one head layer per user request; the original Tcl procedure signature and body remain unchanged and still default to two when called without the explicit bridge argument."
+  },
+  "fixed_structure_parameters": {
+    "tet_collapse": 0.1,
+    "hole_segments": 30,
+    "input_cleanup_calls": 2
+  },
+  "policy": "Mesh procedure names, argument lists and bodies are retained verbatim. Protocol, isolated HM copies, acceptance and terminal delivery are external adapters. No arbitrary-axis or oblique-hole adaptation is included."
+}

@@ -118,12 +118,32 @@ def _write_outcome(root, value):
     (root / "outcome.json").write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def _claim_path(path: Path) -> None:
+    (path / ".threebar-owned").write_text(str(os.getpid()), encoding="ascii")
+
+
+def _claimed_paths(cfg: dict) -> set[Path]:
+    base = Path(ensure_runtime(cfg)["diagnostics_dir"])
+    if not base.is_dir():
+        return set()
+    owned = set()
+    for path in base.glob("threebar_*"):
+        if not path.is_dir() or path.is_symlink():
+            continue
+        claim = path / ".threebar-owned"
+        if claim.is_file() and claim.read_text(encoding="ascii").strip() == str(os.getpid()):
+            owned.add(path.resolve())
+    return owned
+
+
 def create_workspace(cfg: dict) -> Path:
     """Create an owned temporary workspace under the configured diagnostics root."""
     config = ensure_runtime(cfg)
     base = Path(config["diagnostics_dir"])
     base.mkdir(parents=True, exist_ok=True, mode=0o700)
-    return Path(tempfile.mkdtemp(prefix="threebar_work_", dir=base))
+    path = Path(tempfile.mkdtemp(prefix="threebar_work_", dir=base))
+    _claim_path(path)
+    return path
 
 
 def cleanup_diagnostics(cfg: dict, paths) -> list[str]:
@@ -141,7 +161,7 @@ def cleanup_diagnostics(cfg: dict, paths) -> list[str]:
             resolved = path.resolve()
         except OSError as exc:
             raise RuntimeError3Bar("cannot resolve diagnostics path: " + str(path)) from exc
-        if resolved.parent != base or not resolved.name.startswith("threebar_"):
+        if resolved.parent != base or not resolved.name.startswith("threebar_") or resolved not in _claimed_paths(cfg):
             raise RuntimeError3Bar("refusing to clean unowned diagnostics path: " + str(path))
         owned.append(resolved)
     for path in owned:
@@ -171,6 +191,7 @@ class NativeRunner:
         base = Path(config["diagnostics_dir"])
         base.mkdir(parents=True, exist_ok=True, mode=0o700)
         root = Path(tempfile.mkdtemp(prefix=f"threebar_{action}_", dir=base))
+        _claim_path(root)
         scripts = root / "scripts"
         proc = None
         stopped = False

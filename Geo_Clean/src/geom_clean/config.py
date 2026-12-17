@@ -19,6 +19,8 @@ def default_data_root() -> Path:
 
 
 DEFAULT_RULES = [
+    {"rule": "prefix", "pattern": r"^(?P<base>04_PANDORA_MID_COVER_(?:MET|PLA)_).*$"},
+    {"rule": "alpha_suffix", "pattern": r"^(?P<base>[^\d]*?[^\W\d_])[_\-\s.]*\d+(?:[_\-\s.]*\d+)*$"},
     {"rule": "body_suffix", "pattern": r"^(?P<base>.+?)(?P<path>(?:_+[0-9]+)*)_body(?P<body>[0-9]+)(?:\.(?P<copy>[0-9]+))?$"},
     {"rule": "copy_suffix", "pattern": r"^(?P<base>.+)\.(?P<copy>[0-9]+)$"},
     {"rule": "trailing_number", "pattern": r"^(?P<prefix>.*[^0-9])(?P<suffix>[0-9]+)$"},
@@ -103,7 +105,7 @@ class Config(BaseModel):
         if not result.component_name_rules or len({r["rule"] for r in result.component_name_rules}) != len(result.component_name_rules):
             raise ValueError("Name rules must be nonempty and unique")
         for rule in result.component_name_rules:
-            if rule["rule"] not in {"body_suffix", "copy_suffix", "trailing_number"}:
+            if rule["rule"] not in {"prefix", "alpha_suffix", "body_suffix", "copy_suffix", "trailing_number"}:
                 raise ValueError("Unknown component name rule")
             regex = re.compile(rule["pattern"])
             required = {"prefix", "suffix"} if rule["rule"] == "trailing_number" else {"base"}

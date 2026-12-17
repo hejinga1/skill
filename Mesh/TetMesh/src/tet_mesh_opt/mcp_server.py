@@ -1,44 +1,31 @@
+"""Exact shared schemas over standard MCP stdio; import has no side effects."""
 from __future__ import annotations
 
 import argparse
-import inspect
-from typing import Annotated
+import asyncio
+import json
 
 from .api import API
 from .contracts import TOOLS
 
 
 def create_server(home=None, config_path=None):
-    from mcp.server.fastmcp import FastMCP
-    from pydantic import Field, StrictBool, StrictFloat, StrictInt
-    server = FastMCP("tet-mesh-opt", instructions="Configure SimLab on first use or device migration. Native tools queue durable jobs; report completion only from job_result stage states and independent reload validation.")
-    def annotation(definition):
-        kinds = definition["type"]
-        nullable = isinstance(kinds, list) and "null" in kinds
-        kind = next(k for k in kinds if k != "null") if isinstance(kinds, list) else kinds
-        value = {"string": str, "integer": StrictInt, "number": StrictFloat, "boolean": StrictBool, "array": list[StrictInt]}[kind]
-        if nullable:
-            value = value | None
-        extras = {key: val for key, val in definition.items() if key not in {"type", "description", "default"}}
-        return Annotated[value, Field(description=definition["description"], json_schema_extra=extras)]
-    for tool in TOOLS:
-        def build(spec):
-            def invoke(**kwargs) -> dict:
-                # Reload config between requests, while each submitted job freezes its own config.
-                return API(home, config_path).call(spec["name"], kwargs)
-            properties = spec["inputSchema"]["properties"]
-            required = spec["inputSchema"]["required"]
-            params = []
-            for name in [*required, *(key for key in properties if key not in required)]:
-                definition = properties[name]
-                params.append(inspect.Parameter(name, inspect.Parameter.POSITIONAL_OR_KEYWORD,
-                    default=inspect.Parameter.empty if name in required else definition.get("default"),
-                    annotation=annotation(definition)))
-            invoke.__name__ = spec["name"]
-            invoke.__signature__ = inspect.Signature(params, return_annotation=dict)
-            invoke.__annotations__ = {p.name: p.annotation for p in params} | {"return": dict}
-            return invoke
-        server.add_tool(build(tool), name=tool["name"], description=tool["description"])
+    from mcp.server import Server
+    from mcp.types import CallToolResult, TextContent, Tool
+    server = Server("tet-mesh-opt")
+
+    @server.list_tools()
+    async def list_tools():
+        return [Tool(**{key: value for key, value in tool.items() if key != "operation"})
+                for tool in TOOLS]
+
+    @server.call_tool()
+    async def call_tool(name, arguments):
+        result = await asyncio.to_thread(API(home, config_path).call, name, arguments)
+        return CallToolResult(
+            content=[TextContent(type="text", text=json.dumps(result, ensure_ascii=False))],
+            structuredContent=result, isError=not result.get("success", False),
+        )
     return server
 
 
@@ -48,7 +35,16 @@ def main():
     parser.add_argument("--config")
     parser.add_argument("--transport", choices=["stdio"], default="stdio")
     args = parser.parse_args()
-    create_server(args.home, args.config).run(transport="stdio")
+    try:
+        from mcp.server.stdio import stdio_server
+    except ImportError as exc:
+        raise SystemExit('Install tet-mesh-opt[mcp] in the server Python environment') from exc
+    server = create_server(args.home, args.config)
+
+    async def serve():
+        async with stdio_server() as (read, write):
+            await server.run(read, write, server.create_initialization_options())
+    asyncio.run(serve())
 
 
 if __name__ == "__main__":

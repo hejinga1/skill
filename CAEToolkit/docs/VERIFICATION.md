@@ -13,7 +13,7 @@
 ## 实际结果
 
 - 单元测试：6 项通过。当前执行沙箱的默认临时目录不可写，测试运行时将 `tempfile.tempdir` 指向项目内 `.tmp`；目标正常机器可直接运行标准命令。
-- Skill 构建：8 个 ZIP 全部生成；每个 Skill 均通过容量和入口校验。
+- Skill 构建：13 个 ZIP 全部生成；每个 Skill 均通过容量和入口校验。
 - MCP：真实 stdio 初始化、工具发现和 `cae_project_info` 调用通过，发现 3 个工具。
 - Wheel：通过 setuptools `build_wheel` 生成 `cae_agent_toolkit-0.1.0-py3-none-any.whl`；隔离目录安装后，包导入和 7 项目能力注册表读取通过。
 - 项目安装脚本 dry-run：7 个源项目路径和 pip 命令正确。

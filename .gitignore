@@ -40,6 +40,17 @@ outbox/
 # Large local simulation inputs (kept on disk, not uploaded to GitHub)
 file/3bar/3bar_model/
 
+# Exact root-only one-off meshing diagnostics and scratch directories (kept on disk)
+/_inp_edit_tmp/
+/tmp4dc2zg_o/
+/add_ball_boundary.py
+/add_ball_boundary_one.py
+/tail500_compare.py
+/tail500_diff.py
+/tail500_inp.py
+/tail500_summary.py
+/verify_ball_boundary.py
+
 # Archives and Windows artifacts
 *.rar
 *.zip

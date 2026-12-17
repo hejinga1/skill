@@ -22,7 +22,7 @@ def spec(name, description, properties, required=()):
 
 
 PATH = field("string", "Existing nonempty HM path on the execution machine.")
-COMPONENT = field("string", "Exact single unmeshed glass component name.")
+COMPONENT = field("string", "Name of the single glass component to select; normalized by the original script at run time.")
 SOFTWARE = field(["string", "null"], "hmbatch.exe; overrides environment/config for this job.", None)
 JOB = {"job_id": field("string", "Opaque job ID returned by submission.")}
 TOOLS = [

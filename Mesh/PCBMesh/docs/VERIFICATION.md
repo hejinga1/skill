@@ -1,8 +1,14 @@
 # Verification scope
 
+## Current-code native acceptance gate
+
+`native_end_to_end_verified=true` records the historical 0.2.0 HyperMesh run below; it is not a claim about the current source. `runtime_info.native_verified` is true only when that flag is true **and** `provenance.verified_code_sha256` exactly equals the current `runtime.code_digest()`.
+
+`verified_code_sha256` is currently `null`: the current source has not been re-verified on a real HyperMesh, so `runtime_info.native_verified` is `false`. After a successful native run of the exact current code, record the digest printed before that run in `src/pcbmesh/native/provenance.json`; any subsequent Python/Tcl/JSON code change invalidates the match automatically. Do not populate this field from offline tests.
+
 ## Executed checks (2026-12-10)
 
-- 43 offline tests passed: contracts, strict parameters, confirmation/fingerprints, result retention/retry, publication gating, MCP, plugins and real Tcl acceptance logic, including PCB.tcl parity extensions and face_pending/continue/cleanup_plan gates.
+- 223 offline tests passed: contracts, strict parameters, confirmation/fingerprints, result retention/retry, publication gating, MCP, plugins and real Tcl acceptance logic, including PCB.tcl parity extensions and face_pending/continue/cleanup_plan gates.
 - Actual stdio MCP discovery exposed 11 canonical schemas; plan succeeded and unconfirmed run was refused.
 - Relocated source probe under isolated Python blocked imports of Agent libraries and sibling mesh packages successfully.
 - Non-editable wheel built successfully; isolated target installation verified all native assets, SKILL/config/docs and plugin exports, with no harness/sibling dependency.
@@ -17,9 +23,9 @@ The kernel is a headless adaptation of PCB.tcl, not a byte-identical GUI distrib
 
 Native acceptance covers complete Jacobian queries, supported shell/solid types, positive volumes, duplicate/degenerate connectivity, exterior topology, body connectedness, exact output set membership, PCB volume ratio, TOP/BOTTOM placement and original model references. split/surface/cleanup have stage-specific scopes. Solver readiness and spatial connectivity between independently generated PCB/chip/solder meshes are not claimed.
 
-Native integration fixes include flat native ELSET lists, owned contact-surface/Module membership, work-surface topology ownership, scoped node/cleanup tolerances, ghost-node filtering and positive-Z solder source ordering for BOTTOM. Failed run checkpoints, when writable, are diagnostic-only and never delivered as successful outputs.
+Native integration fixes include flat native ELSET lists, owned contact-surface/Module membership, work-surface topology ownership, scoped node/cleanup tolerances, ghost-node filtering and positive-Z solder source ordering for BOTTOM. Failed run checkpoints are temporary execution artifacts and are removed at terminal cleanup; no diagnostic HM is published.
 
-The new `allow_face_pending` / `continue` / `cleanup_work` paths have offline Python/Tcl-stub coverage only. They have not yet been exercised on a real HyperMesh model; in particular, manual repair of a pending surface HM, continuation from the saved work component, and cleanup of multiple historical work collectors still require native acceptance.
+The new `allow_face_pending` / `continue` / `cleanup_work` paths have offline Python/Tcl-stub coverage only. They have not yet been exercised on a real HyperMesh model; in particular, a caller-supplied repaired HM containing the required `__PCBMesh_WORK_<board>` surface mesh, continuation from that saved work component, and cleanup of multiple historical work collectors still require native acceptance. The tool does not return the pending HM.
 
 ## Reproduce
 

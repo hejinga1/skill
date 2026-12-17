@@ -11,9 +11,10 @@ from pathlib import Path
 from .config import Config, ConfigurationError
 from .contracts import TOOLS, envelope, validate
 from .core import FPCMesh, MeshError, digest
-from .executor import code_digest
+from .delivery import apply_delivery_contract, cleanup_job, finish_terminal_job, recover_completed_result
+from .executor import NativeError, code_digest, recover_native
 from .store import Store, TERMINAL, startup_expired
-from .util import atomic_json, hidden_process, process_identity
+from .util import atomic_json, file_lock, hidden_process, process_identity
 
 
 class API:
@@ -49,12 +50,30 @@ class API:
                 result = self.status(args["job_id"])
             elif operation == "job_result":
                 job = self.observe(args["job_id"])
+                if job["status"] in TERMINAL:
+                    if (job["result"] or {}).get("cleanup_required"):
+                        try:
+                            with file_lock(Path(self.config.runtime_directory) / "native.lock", self.config.lock_timeout_seconds):
+                                recover_native(Path(job["request"]["job_directory"]))
+                            job["result"]["cleanup_required"] = False
+                        except (NativeError, OSError, TimeoutError, subprocess.TimeoutExpired, ValueError, KeyError) as exc:
+                            job["result"].update(cleanup_required=True, error_code="PROCESS_CLEANUP_FAILED", error=str(exc))
+                    job["result"] = finish_terminal_job(self.store, job, job["request"]["plan"],
+                                                        job["request"]["job_directory"])
+                    job["status"] = job["result"]["status"]
                 result = {"success": True, "status": job["status"], "job_id": job["id"], "result": job["result"]}
             elif operation == "job_log":
                 result = self.log(args["job_id"], args["lines"])
             elif operation == "cancel_job":
-                self.store.get(args["job_id"])
-                result = {"success": True, "job_id": args["job_id"], "cancel_requested": self.store.cancel(args["job_id"])}
+                requested = self.store.cancel(args["job_id"])
+                job = self.store.get(args["job_id"])
+                if requested and job["status"] == "cancelled":
+                    final = finish_terminal_job(self.store, job, job["request"]["plan"], job["request"]["job_directory"])
+                    result = {"success": True, "job_id": args["job_id"], "status": final["status"],
+                              "cancel_requested": requested, "result": final}
+                else:
+                    result = {"success": True, "job_id": args["job_id"], "status": job["status"],
+                              "cancel_requested": requested}
             elif operation == "retry_job":
                 result = self.retry(args["job_id"], args["confirmed"])
             else:
@@ -70,10 +89,14 @@ class API:
         exists = bool(path and Path(path).is_file())
         return {"success": True, "status": "ready" if exists and os.name == "nt" else "needs_configuration",
                 "configuration": self.config.dump(), "hypermesh": {"configured": bool(path), "file_exists": exists},
-                "warnings": [] if exists else ["Configure licensed HyperMesh hmbatch.exe before inspection/execution."],
+                "warnings": [] if exists else ["Configure HyperMesh hmbatch.exe before inspection/execution."],
                 "native_platform": "windows", "units": "model_units", "code_sha256": code_digest(),
                 "availability_scope": "configuration/file existence only; not native acceptance",
-                "native_verified": False}
+                "native_verified": False, "scope": "mesh_only", "input_formats": [".hm"],
+                "output_contract": "single_hm", "failure_contract": "previous_trusted_hm_or_input",
+                "license_check": False,
+                "rejected_tasks": ["geometry_repair", "material", "property", "contact", "friction", "binding",
+                                   "load", "solver", "hpc", "postprocess", "cad_semantic_repair"]}
 
     def submit(self, operation, plan, override=None, retry_of=None, config=None):
         config = (config or self.config).preflight(override)
@@ -81,27 +104,45 @@ class API:
         directory = Path(config.runtime_directory) / "jobs" / job_id
         directory.mkdir(parents=True, exist_ok=False)
         frozen = directory / "input.hm"
-        shutil.copy2(plan["input_path"], frozen)
-        if digest(frozen) != plan["input_sha256"] or digest(plan["input_path"]) != plan["input_sha256"]:
-            raise MeshError("Input changed while freezing")
-        request = {"operation": operation, "plan": plan, "frozen_input": str(frozen), "job_directory": str(directory)}
-        atomic_json(directory / "request.json", request)
+        try:
+            shutil.copy2(plan["input_path"], frozen)
+            if digest(frozen) != plan["input_sha256"] or digest(plan["input_path"]) != plan["input_sha256"]:
+                raise MeshError("Input changed while freezing")
+            request = {"operation": operation, "plan": plan, "frozen_input": str(frozen), "job_directory": str(directory)}
+            atomic_json(directory / "request.json", request)
+        except BaseException:
+            cleanup_job(directory)
+            raise
         store = Store(config.runtime_directory)
         store.create(job_id, operation, request, config.dump(), retry_of)
         try:
             env = os.environ.copy()
             env["PYTHONPATH"] = str(Path(__file__).resolve().parent.parent) + os.pathsep + env.get("PYTHONPATH", "")
-            with (directory / "worker.log").open("ab") as log:
-                proc = subprocess.Popen([sys.executable, "-m", "fpcmesh.worker", "--runtime", config.runtime_directory, "--job-id", job_id],
-                                        stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                        cwd=directory, env=env, **hidden_process(detached=True))
+            proc = subprocess.Popen([sys.executable, "-B", "-m", "fpcmesh.worker", "--runtime", config.runtime_directory, "--job-id", job_id],
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    cwd=Path(__file__).resolve().parent.parent, env=env, **hidden_process(detached=True))
             identity = process_identity(proc.pid)
             if identity:
                 store.set_owner(job_id, proc.pid, identity)
         except OSError as exc:
-            store.finish(job_id, envelope(success=False, status="failed", job_id=job_id,
-                                         error_code="WORKER_START_FAILED", error=str(exc)))
-            raise
+            failure = apply_delivery_contract(envelope(success=False, status="failed", job_id=job_id,
+                error_code="WORKER_START_FAILED", error=str(exc)), plan)
+            store.finish(job_id, failure)
+            try:
+                cleanup_job(directory)
+            except OSError as cleanup_exc:
+                failure.update(cleanup_required=True, error_code="CLEANUP_FAILED",
+                               error=f"Worker start failed: {exc}; cleanup failed: {cleanup_exc}",
+                               intermediate_files="cleanup_required")
+                store.finish(job_id, failure)
+            else:
+                failure["intermediate_files"] = "cleaned"
+                store.finish(job_id, failure)
+            return {"success": False, "status": "failed", "job_id": job_id,
+                    "error_code": failure["error_code"], "error": failure["error"],
+                    "fallback_path": failure.get("fallback_path"),
+                    "fallback_sha256": failure.get("fallback_sha256"),
+                    "intermediate_files": failure.get("intermediate_files")}
         return {"success": True, "status": "queued", "job_id": job_id, "input_sha256": plan["input_sha256"],
                 "completion_requires": "job_result.result.success and validation_status=passed"}
 
@@ -123,10 +164,13 @@ class API:
             except (ValueError, OSError):
                 pass
             if not isinstance(result, dict) or result.get("job_id") != job_id or result.get("status") not in TERMINAL:
-                result = envelope(success=False, status="interrupted", job_id=job_id, error_code="WORKER_INTERRUPTED",
-                                  error="Worker exited without a committed result", cleanup_required=True)
-            store.finish(job_id, result)
-            job = store.get(job_id)
+                result = recover_completed_result(job_id, job["request"]["plan"], job["request"]["job_directory"])
+                if result is None:
+                    result = envelope(success=False, status="interrupted", job_id=job_id, error_code="WORKER_INTERRUPTED",
+                                      error="Worker exited without a committed result", cleanup_required=True)
+            job = {**job, "status": result["status"], "result": result}
+            job["result"] = finish_terminal_job(store, job, job["request"]["plan"], job["request"]["job_directory"])
+            job["status"] = job["result"]["status"]
         return job
 
     def status(self, job_id):
@@ -143,7 +187,7 @@ class API:
     def log(self, job_id, lines):
         directory = Path(self.store.get(job_id)["request"]["job_directory"])
         logs = {}
-        for path in [directory / "worker.log", *directory.glob("*/native.log")]:
+        for path in directory.glob("*/native.log"):
             if path.is_file():
                 with path.open("rb") as stream:
                     stream.seek(max(0, path.stat().st_size - 512000))
@@ -161,6 +205,6 @@ class API:
             FPCMesh().validate_plan(plan, confirmed=True)
         elif code_digest() != plan["code_sha256"] or digest(plan["input_path"]) != plan["input_sha256"]:
             raise MeshError("Input or code changed; inspect again")
-        if digest(job["request"]["frozen_input"]) != plan["input_sha256"]:
-            raise MeshError("Frozen input changed; retry refused")
+        if job["result"] and job["result"].get("cleanup_required"):
+            raise MeshError("Previous job still requires native process cleanup; retry refused")
         return self.submit(job["operation"], plan, retry_of=job_id, config=Config(**job["config"]))

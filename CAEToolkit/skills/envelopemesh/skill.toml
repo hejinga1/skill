@@ -1,0 +1,11 @@
+id = "envelopemesh"
+version = "0.1.0"
+type = "project"
+description = "Mesh envelope bodies into Hex8 elements from an HM input."
+
+[capabilities]
+provides = ["mesh.envelope"]
+requires = []
+
+[compatibility]
+agents = ["multica", "generic"]

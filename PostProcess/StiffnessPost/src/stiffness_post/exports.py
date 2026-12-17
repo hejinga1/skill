@@ -1,4 +1,4 @@
-"""Preserved Excel data/charts plus independent CSV, SVG and PNG curves."""
+"""Requested CSV/Excel outputs with preserved data and embedded charts."""
 import csv
 import html
 import json
@@ -6,11 +6,14 @@ import math
 from pathlib import Path
 
 from .excel import CreateStiffnessXlsx
+from .curve_excel import export_curve_excel
+from .executor import digest
 
 
 def curve_points(result):
     summary = result['summary']
-    return [(float(row[1]), float(row[2]), float(row[3]),
+    direction = float(summary.get('reaction_force_direction', 1.0))
+    return [(float(row[1]), float(row[2]), direction * float(row[3]),
              float(summary['signed_stiffness']) * float(row[1]) + float(summary['intercept']) if row[4] else None)
             for row in result['history_data']]
 
@@ -50,28 +53,37 @@ def export_curve(result, directory):
 def export_item(result, directory):
     directory = Path(directory)
     stages = {}
+    result['artifact_sha256'] = {}
     try:
         with (directory/'history.csv').open('w',encoding='utf-8-sig',newline='') as stream:
             writer = csv.writer(stream)
             writer.writerow(['time_ms','u3_mm','raw_force_n','filtered_force_n','in_fit_range','signed_fit_n'])
             points = curve_points(result)
             for row, point in zip(result['history_data'], points):
-                writer.writerow([*row, point[3] if point[3] is not None else ''])
+                writer.writerow([row[0], row[1], row[2], point[2], row[4], point[3] if point[3] is not None else ''])
+        result['artifact_sha256']['history.csv'] = digest(directory/'history.csv')
         stages['csv'] = 'passed'
     except Exception:
         stages['csv'] = 'failed'
     try:
+        summary = result['summary']
+        summary['curve_excel_file'] = export_curve_excel(result, directory)
+        result['artifact_sha256']['stiffness_FU_curve.xlsx'] = digest(directory/'stiffness_FU_curve.xlsx')
+        summary.update(curve_export_status='success', curve_export_error='')
+        stages['curve_excel'] = 'passed'
+    except Exception as exc:
+        result['summary'].update(curve_excel_file='', curve_export_status='failed', curve_export_error=str(exc))
+        stages['curve_excel'] = 'failed'
+    try:
         CreateStiffnessXlsx(str(directory/'stiffness.xlsx')).save(result)
+        result['artifact_sha256']['stiffness.xlsx'] = digest(directory/'stiffness.xlsx')
         stages['excel'] = 'passed'
     except Exception:
         stages['excel'] = 'failed'
-    try:
-        export_curve(result,directory)
-        stages['curves'] = 'passed'
-    except Exception:
-        stages['curves'] = 'failed'
     return stages
 
 
 def export_summary(items, directory):
-    CreateStiffnessXlsx.save_summary(str(Path(directory)/'stiffness_summary.xlsx'), items)
+    target = Path(directory)/'stiffness_summary.xlsx'
+    CreateStiffnessXlsx.save_summary(str(target), items)
+    return digest(target)

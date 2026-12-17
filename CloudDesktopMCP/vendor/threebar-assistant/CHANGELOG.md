@@ -1,5 +1,56 @@
 # 发布记录
 
+## 0.3.9（本地 STEP 分阶段与队长预检，未发布）
+
+- STEP 分类完成后的状态由 `ready_to_confirm` 改为 `requires_external_meshing`，当前计划不得直接 execute。
+- `execute_case` 对 STEP 计划返回 `blocked/external_meshing_required`，并明确要求外部网格完成后从新的 HM 重新 prepare。
+- 旧 STEP `ready_to_confirm` 计划也在执行前被外部网格门控拦截。
+- Skill 与 CAEToolkit wrapper/orchestrator 增加“队长先检后派单”约束：先 inspect 真实组件和网格状态，再判断是否需要网格工程师。
+- 更新 STEP 分阶段文档和回归测试；真实 HyperMesh 端到端验收状态不变。
+
+## 0.3.8（本地网格职责收窄，未发布）
+
+- ThreeBar 只负责创建并划分 `LoadRod` 与两根 `SupportRod`，不再划分任何非三杆组件。
+- `build_case` 改为调用 `ValidateExternalMeshes`：非三杆参与组件缺少网格时立即停止，并提示交由上游网格技能处理。
+- 移除 `ActionBuildCase` 对 `RunMeshDivision` 的调用；NewTetmesh/FPC/Envelope 资源保留但不被当前流程调用。
+- SimLab 路径改为可选；当前 ThreeBar 流程不再要求配置 SimLab。
+- Skill 与 CAEToolkit wrapper 增加网格职责边界和方法保真约束。
+- 新增外部网格校验、禁止调用非三杆网格划分、SimLab 可选等回归；真实 HyperMesh 端到端验收状态不变。
+
+## 0.3.7（本地全流程 review 修复，未发布）
+
+- INP 发布改为跨盘安全的 `shutil.move`，避免 diagnostics 与成果目录位于不同盘符时 `Path.replace` 失败。
+- `staged_hm` 执行前将旧 FRONT/BACK INP 移到 recovery_dir；失败重跑不再在成果目录遗留旧 INP。
+- 禁止 diagnostics_dir 位于 staged HM 成果目录内，避免 inspect 后 execute 校验失败。
+- INP 发布前重新核对源 HM 哈希和建模 HM 非空，避免源变化后仍发布新 INP。
+- Hermes 插件 Schema 补充 `staged_hm`，并将 `output_dir` 改为可选。
+- 诊断清理在删除前验证全部路径类型，避免部分清理后才发现非法路径。
+- 129 项离线测试通过；真实 HyperMesh/SimLab 端到端验收状态不变。
+
+## 0.3.6（本地球队长流程短名 HM，未发布）
+
+- 新增 `staged_hm` 队长模式：STP 先整理/清理并另存 `<名称>-01.hm`，HM 也先另存短名副本；后续只基于该 HM。
+- `staged_hm` 模式最终只保留第一步 HM 与 FRONT/BACK INP，不再保留第二个建模 HM；建模 HM 在 diagnostics_dir 临时创建并删除。
+- 队长模式要求 HM 文件名符合 `<名称>-<两位编号>.hm`，输出目录必须是该 HM 所在目录。
+- CLI 新增 `--staged-hm`，API/MCP `prepare_case` 新增 `staged_hm` 参数。
+- Skill 与 CAEToolkit wrapper 增加队长全流程输入、命名、分步停止和禁止中间文件约束。
+
+## 0.3.5（本地任务完成后清理，未发布）
+
+- Skill 新增强制清理约束：任务成功后只保留最终 HM 与 FRONT/BACK INP，删除执行过程中生成的所有测试文件、临时文件和中间文件。
+- `execute_case` 成功后自动删除本次 inspect/classify/build/export 的 diagnostics_dir 任务目录；失败、取消或超时仍保留现场供排查。
+- 诊断清理仅限 runtime 创建的 `threebar_*` 直属任务目录，拒绝删除无关路径或符号链接。
+- 新增诊断清理安全回归；真实 HyperMesh/SimLab 端到端验收状态不变。
+
+## 0.3.4（本地输出目录整改，未发布）
+
+- 默认输出固定为源文件同目录的 `<stem>_3bar/`，同一文件重跑复用该目录，不再创建时间戳成果目录。
+- 成功后只保留 `<stem>_3bar.hm`、`<stem>_FRONT_<load>.inp`、`<stem>_BACK_<load>.inp` 三个最终文件。
+- NewTetmesh 任务目录和 INP 导出暂存改写入 diagnostics_dir，不再污染成果目录；失败诊断仍独立保留。
+- INP 先完成内容验收再发布到成果目录，避免失败时留下部分方向 INP。
+- 输出目录含无关文件时拒绝覆盖；旧 `3bar/` 导出树仅在内容符合本任务命名时允许替换。
+- 120 项离线测试通过；未启动真实 HyperMesh/SimLab，端到端验收状态不变。
+
 ## 0.3.3（本地INP验收/配置整改，未发布）
 
 - 新增只读INP工况参数校验并纳入execute_case导出接受：内容错误、缺输出、错误方向/载荷/时间/采样等不能因文件非空而passed。

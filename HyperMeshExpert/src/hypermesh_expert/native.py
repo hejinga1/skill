@@ -14,7 +14,10 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import time
 from datetime import datetime, timezone
+
+from .plan import verify_plan_sha
 
 
 class NativeError(ValueError):
@@ -43,6 +46,35 @@ def _within(path, parent):
         Path(path).resolve().relative_to(Path(parent).resolve())
         return True
     except ValueError:
+        return False
+
+
+def _process_exists(pid):
+    """Check PID existence without treating an unreaped Windows handle as alive."""
+    if os.name == 'nt':
+        # A terminated Windows process remains queryable until its last handle
+        # closes. WaitForSingleObject on that handle observes actual teardown.
+        try:
+            kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+            kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            kernel32.OpenProcess.restype = wintypes.HANDLE
+            kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+            kernel32.WaitForSingleObject.restype = wintypes.DWORD
+            kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+            SYNCHRONIZE = 0x00100000
+            handle = kernel32.OpenProcess(SYNCHRONIZE, False, pid)
+            if not handle:
+                return ctypes.get_last_error() == 5  # access denied: cannot prove exit
+            try:
+                return kernel32.WaitForSingleObject(handle, 0) != 0
+            finally:
+                kernel32.CloseHandle(handle)
+        except (OSError, AttributeError):
+            return True  # fail closed
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
         return False
 
 
@@ -144,6 +176,14 @@ def _run_process(argv, cwd, env, stdout_path, stderr_path, should_cancel, cpu_pe
                             except OSError:
                                 pass
                             rc = proc.wait()
+                        # taskkill /F returns before kernel teardown necessarily
+                        # completes. Never report cancelled while the root/children
+                        # can still write outputs; wait and fail closed if they remain.
+                        deadline = time.monotonic() + 10
+                        while _process_exists(proc.pid):
+                            if time.monotonic() >= deadline:
+                                raise NativeError('cancelled hmbatch process is still alive; outputs remain unsafe')
+                            time.sleep(0.05)
                         break
     finally:
         _close_job(cpu_handle)
@@ -160,6 +200,8 @@ def _output_record(path):
 
 
 def native_executor(job_dir, plan, log_path, should_cancel, config, runner=None):
+    if not verify_plan_sha(plan):
+        raise NativeError('plan_sha256 mismatch: refusing to execute an unbound plan')
     if config.execution_mode != 'native':
         raise NativeError('native executor requires execution.mode = native')
     hmbatch = config.hmbatch_path
@@ -181,9 +223,23 @@ def native_executor(job_dir, plan, log_path, should_cancel, config, runner=None)
     extension = str(script.get('extension') or '.tcl').lower()
     if extension != '.tcl':
         raise NativeError('native hmbatch execution currently requires a .tcl script')
+    content = script.get('content')
+    if not isinstance(content, str) or not content.strip():
+        raise NativeError('script content is missing or empty')
+    if script.get('source') not in {'file', 'inline'}:
+        raise NativeError('script identity is missing or invalid')
+    origin = script.get('origin')
+    if script['source'] == 'file' and (not isinstance(origin, str) or not origin.strip()):
+        raise NativeError('script file origin is missing')
+    raw = content.encode('utf-8')
+    if (not isinstance(script.get('sha256'), str) or
+            script['sha256'] != hashlib.sha256(raw).hexdigest()):
+        raise NativeError('script content does not match frozen script sha256')
+    if script.get('bytes') != len(raw):
+        raise NativeError('script byte length does not match frozen identity')
     job_dir = Path(job_dir)
     frozen = job_dir / 'frozen-script.tcl'
-    frozen.write_text(script.get('content', ''), encoding='utf-8')
+    frozen.write_bytes(raw)
 
     for item in plan.get('outputs', []):
         if not _within(item['path'], workspace):

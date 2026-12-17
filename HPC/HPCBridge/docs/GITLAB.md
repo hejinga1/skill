@@ -6,9 +6,9 @@
 
 `.gitlab-ci.yml`要求带`windows`、`python`标签的Windows Runner，建议Python3.12（含venv/ensurepip和Tk/Tcl），临时目录可写，并可访问批准的依赖源。无需HyperMesh、SimLab、Abaqus、Office、HPC账号或许可证。
 
-`scripts/ci_verify.py`会在临时虚拟环境安装依赖和项目、跑离线测试、构建wheel/sdist、逐字节核对源码/原生资源/文档，再在另一个干净环境安装wheel。`installed_probe.py`使用Python -I核对安装位置、版本、MCP工具/Schema和只读响应；不调用建模、求解、上传、取消真实作业等工具。
+`scripts/ci_verify.py`会检查源码元数据，在临时虚拟环境安装依赖和项目、构建wheel/sdist、逐字节核对源码/原生资源/文档，再在另一个干净环境安装wheel。`installed_probe.py`使用Python -I核对安装位置、版本、MCP工具/Schema和只读响应；不调用建模、求解、上传、取消真实作业等工具。
 
-仅通过后的`dist/ci/`作为14天CI产物保留，包含wheel、sdist、JUnit和verification.json；失败包不自动交付。没有自动发布Release、包注册表或Git提交/推送。报告passed仅表示代码/安装接口验证，不是原生或物理验收。
+仅通过后的`dist/ci/`作为14天CI产物保留，包含wheel、sdist和verification.json；失败包不自动交付。没有自动发布Release、包注册表或Git提交/推送。测试套件已移除，报告记录`tests=not_run_removed`，不产出JUnit；passed仅表示源码、打包和安装接口验证，不表示单元测试通过，也不是原生或物理验收。
 
 ## 本机安全检查
 

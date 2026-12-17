@@ -26,7 +26,7 @@ pcbmesh = ["native/*.tcl", "native/*.json"]
 
 [tool.setuptools.data-files]
 "share/pcbmesh-bridge" = ["README.md", "SKILL.md", "config.toml", "CHANGELOG.md", "mcp.connection.example.json"]
-"share/pcbmesh-bridge/docs" = ["docs/INTEGRATION.md", "docs/VERIFICATION.md", "docs/PCB-TCL-COVERAGE.md"]
+"share/pcbmesh-bridge/docs" = ["docs/INTEGRATION.md", "docs/VERIFICATION.md", "docs/PCB-TCL-COVERAGE.md", "docs/GITLAB.md"]
 "share/pcbmesh-bridge/plugins" = ["integrations/plugins/manifest.json"]
 "share/pcbmesh-bridge/plugins/hermes" = ["integrations/hermes/adapter/__init__.py", "integrations/hermes/adapter/plugin.yaml"]
 "share/pcbmesh-bridge/examples" = ["examples/chips.json"]

@@ -45,14 +45,18 @@ proc ::EnvelopeBridge::findComponent {name} {
     return [lindex $matches 0]
 }
 proc ::EnvelopeBridge::canonical {type} {
-    switch -- $type {
-        components {return comps}
-        elements {return elems}
-        surfaces {return surfs}
-        materials {return mats}
-        properties {return props}
-        assemblies {return assems}
-        default {return $type}
+    switch -- [string tolower $type] {
+        component - components - comps {return comps}
+        element - elements - elems {return elems}
+        surface - surfaces - surfs {return surfs}
+        material - materials - mats {return mats}
+        property - properties - props {return props}
+        assembly - assemblies - assems {return assems}
+        node - nodes {return nodes}
+        line - lines {return lines}
+        point - points {return points}
+        solid - solids {return solids}
+        default {return [string tolower $type]}
     }
 }
 proc ::EnvelopeBridge::refs {type id} {
@@ -166,8 +170,13 @@ proc ::EnvelopeBridge::bboxClose {actual expected} {
 }
 
 # One independent-reload pass over one target's envelope Hex8 set.
-proc ::EnvelopeBridge::qualityBlock {elements expectedBbox params} {
+proc ::EnvelopeBridge::qualityBlock {elements expectedBbox params {expectedLayers 0}} {
     if {![llength $elements]} {error "no envelope hex elements recorded"}
+    set minimumLayers 0
+    if {[dict exists $params min_layers]} {set minimumLayers [dict get $params min_layers]}
+    if {$expectedLayers > 0 && $minimumLayers != $expectedLayers} {
+        error "recorded slab count differs from min_layers"
+    }
     set bad [badJacobians $elements [dict get $params jacobian]]
     if {[llength $bad]} {error "Jacobian acceptance failed: [lindex $bad 0]"}
     set connectivity {}
@@ -211,10 +220,157 @@ proc ::EnvelopeBridge::qualityBlock {elements expectedBbox params} {
     *createmark elems 1 {*}$elements
     set actualBbox [hm_getboundingbox elems 1 2 0 0]
     if {![bboxClose $actualBbox $expectedBbox]} {error "envelope bbox differs from the recorded target bbox"}
+    if {$expectedLayers > 0} {
+        set axisCoords {}
+        foreach eid $elements {
+            foreach n [hm_getvalue elems id=$eid dataname=nodes] {dict set axisCoords $n 1}
+        }
+        set thinAxis 0
+        set lengths [list [expr {[lindex $expectedBbox 3]-[lindex $expectedBbox 0]}] \
+                          [expr {[lindex $expectedBbox 4]-[lindex $expectedBbox 1]}] \
+                          [expr {[lindex $expectedBbox 5]-[lindex $expectedBbox 2]}]]
+        foreach i {1 2} {if {[lindex $lengths $i] < [lindex $lengths $thinAxis]} {set thinAxis $i}}
+        set origin [lindex $expectedBbox $thinAxis]
+        set length [lindex $lengths $thinAxis]
+        set slabT [expr {$length/double($expectedLayers)}]
+        for {set k 1} {$k < $expectedLayers} {incr k} {
+            set plane [expr {$origin+$slabT*$k}]
+            set shared 0
+            dict for {face owners} $faces {
+                if {[llength $owners] != 2} {continue}
+                set onPlane 1
+                foreach n $face {
+                    set coord [lindex [hm_getvalue nodes id=$n dataname=coordinates] $thinAxis]
+                    if {abs($coord-$plane) > max(1e-6,$slabT*1e-6)} {set onPlane 0; break}
+                }
+                if {$onPlane} {set shared 1; break}
+            }
+            if {!$shared} {error "missing shared slab interface at layer $k"}
+        }
+    }
     lassign $expectedBbox x0 y0 z0 x1 y1 z1
     set boxVolume [expr {($x1-$x0)*($y1-$y0)*($z1-$z0)}]
     if {$boxVolume <= 0} {error "recorded target bbox is degenerate"}
     set ratio [expr {$volume/$boxVolume}]
     if {abs($ratio-1) > 0.01} {error [format "envelope mesh/bbox volume ratio %.4f is outside 1%%" $ratio]}
+    return [list [llength $elements] $ratio]
+}
+
+# Independent-reload acceptance for one oriented (oblique) envelope target.
+# Mirrors ::Envelope::InspectSingle in the rotated local frame: every node must
+# sit on the structured grid origin + i*dims/divisions, the grid must be complete,
+# connected and manifold, and total volume must equal the rotated box volume.
+proc ::EnvelopeBridge::orientedBlock {elements bounds params} {
+    if {![llength $elements]} {error "no envelope hex elements recorded"}
+    set minimumLayers 0
+    if {[dict exists $params min_layers]} {set minimumLayers [dict get $params min_layers]}
+    set angle [dict get $bounds angle]
+    set origin [dict get $bounds origin]
+    set dims [dict get $bounds dims]
+    lassign [dict get $bounds divisions] nx ny nz
+    set thinAxis [dict get $bounds thin_axis]
+    if {$nx < 1 || $ny < 1 || $nz < 1} {error "invalid recorded divisions"}
+    if {[lindex [dict get $bounds divisions] $thinAxis] < $minimumLayers} {error "layer count is below min_layers"}
+    set bad [badJacobians $elements [dict get $params jacobian]]
+    if {[llength $bad]} {error "Jacobian acceptance failed: [lindex $bad 0]"}
+    set a [expr {$angle*acos(-1)/180.}]
+    set c [expr {cos($a)}]; set s [expr {sin($a)}]
+    set steps {}
+    foreach d $dims n [dict get $bounds divisions] {lappend steps [expr {$d/double($n)}]}
+    foreach step $steps {if {$step <= 0} {error "recorded bounds are degenerate"}}
+    set expectedNodes [expr {($nx+1)*($ny+1)*($nz+1)}]
+    set grid {}
+    set nodesSeen {}
+    set faceOwners {}
+    set volume 0.0
+    foreach eid $elements {
+        if {[hm_getvalue elems id=$eid dataname=config] != 208} {error "expected Hex8 config 208: $eid"}
+        set nodes [hm_getvalue elems id=$eid dataname=nodes]
+        if {[llength $nodes]!=8 || [llength [lsort -unique -integer $nodes]]!=8} {error "degenerate Hex8: $eid"}
+        set key [lsort -integer $nodes]
+        if {[dict exists $grid $key]} {error "duplicate Hex8: $eid"}
+        dict set grid $key 1
+        set vol [hm_getvalue elems id=$eid dataname=volume]
+        if {![string is double -strict $vol] || $vol != $vol || abs($vol)==Inf || $vol<=0} {error "non-positive element volume: $eid"}
+        set volume [expr {$volume+$vol}]
+        foreach index {{0 1 2 3} {4 5 6 7} {0 1 5 4} {1 2 6 5} {2 3 7 6} {3 0 4 7}} {
+            set face {}
+            foreach i $index {lappend face [lindex $nodes $i]}
+            set fkey [lsort -integer $face]
+            dict lappend faceOwners $fkey $eid
+        }
+        foreach n $nodes {
+            if {[dict exists $nodesSeen $n]} {continue}
+            dict set nodesSeen $n 1
+            lassign [nodePoint $n] x y z
+            if {![string is double -strict $x] || ![string is double -strict $y] || ![string is double -strict $z]} {error "node coordinates unavailable: $n"}
+            set lx [expr {$c*$x+$s*$y}]
+            set ly [expr {-$s*$x+$c*$y}]
+            set idx {}
+            foreach v [list $lx $ly $z] o $origin step $steps lim [list $nx $ny $nz] {
+                set f [expr {($v-$o)/$step}]
+                set r [expr {round($f)}]
+                if {abs($f-$r) > 1e-4 || $r < 0 || $r > $lim} {error "node $n is off the rotated structured grid"}
+                lappend idx [expr {int($r)}]
+            }
+            set gkey [join $idx ,]
+            if {[dict exists $nodesSeen $gkey]} {error "duplicate grid node at $gkey"}
+            dict set nodesSeen $gkey 1
+        }
+    }
+    if {[dict size $grid] != $nx*$ny*$nz} {error "structured element count mismatch"}
+    set gridNodes 0
+    dict for {k v} $nodesSeen {
+        if {[string match *,* $k]} {incr gridNodes}
+    }
+    if {$gridNodes != $expectedNodes} {error "structured node count mismatch: $gridNodes vs $expectedNodes"}
+    set adj {}
+    dict for {face owners} $faceOwners {
+        if {[llength $owners] > 2} {error "non-manifold solid face"}
+        if {[llength $owners] == 2} {
+            lassign $owners a b
+            dict lappend adj $a $b; dict lappend adj $b $a
+        }
+    }
+    set seen {}; set queue [list [lindex $elements 0]]
+    while {[llength $queue]} {
+        set e [lindex $queue end]
+        set queue [lrange $queue 0 end-1]
+        if {[dict exists $seen $e]} {continue}
+        dict set seen $e 1
+        if {[dict exists $adj $e]} {set queue [concat $queue [dict get $adj $e]]}
+    }
+    if {[dict size $seen] != [llength $elements]} {error "generated envelope is not connected"}
+    lassign $dims dx dy dz
+    set boxVolume [expr {$dx*$dy*$dz}]
+    if {$boxVolume <= 0} {error "recorded rotated bounds are degenerate"}
+    set ratio [expr {$volume/$boxVolume}]
+    if {abs($ratio-1) > 0.01} {error [format "envelope mesh/bounds volume ratio %.4f is outside 1%%" $ratio]}
+    set expected {}
+    foreach x [list [lindex $origin 0] [expr {[lindex $origin 0]+$dx}]] {
+        foreach y [list [lindex $origin 1] [expr {[lindex $origin 1]+$dy}]] {
+            lappend expected [list [expr {$c*$x-$s*$y}] [expr {$s*$x+$c*$y}] [lindex $origin 2]]
+            lappend expected [list [expr {$c*$x-$s*$y}] [expr {$s*$x+$c*$y}] [expr {[lindex $origin 2]+$dz}]]
+        }
+    }
+    set low {Inf Inf Inf}; set high {-Inf -Inf -Inf}
+    foreach p $expected {
+        foreach i {0 1 2} {
+            set v [lindex $p $i]
+            if {$v < [lindex $low $i]} {lset low $i $v}
+            if {$v > [lindex $high $i]} {lset high $i $v}
+        }
+    }
+    set actual {Inf Inf Inf -Inf -Inf -Inf}
+    set nodes [dict keys $nodesSeen]
+    foreach n [dict keys $nodesSeen] {
+        if {![string is integer -strict $n]} {continue}
+        lassign [nodePoint $n] x y z
+        foreach i {0 1 2} v [list $x $y $z] {
+            if {$v < [lindex $actual $i]} {lset actual $i $v}
+            if {$v > [lindex $actual [expr {$i+3}]]} {lset actual [expr {$i+3}] $v}
+        }
+    }
+    if {![bboxClose $actual [concat $low $high]]} {error "envelope bounds differ from the recorded rotated bounds"}
     return [list [llength $elements] $ratio]
 }

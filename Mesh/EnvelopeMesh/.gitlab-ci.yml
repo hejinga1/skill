@@ -12,5 +12,3 @@ verify-delivery:
     expire_in: 14 days
     paths:
       - dist/ci/
-    reports:
-      junit: dist/ci/test-results.xml

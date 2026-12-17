@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+import sysconfig
 from dataclasses import dataclass
 from importlib import metadata, resources
 from pathlib import Path
@@ -84,7 +85,20 @@ def find_command(project: Mapping[str, object]) -> str | None:
         candidate = Path(str(configured)).expanduser()
         if candidate.is_file():
             return str(candidate)
-    return shutil.which(str(project["command"][0]))
+    command = str(project["command"][0])
+    if os.path.dirname(command):
+        return shutil.which(command)
+    # Absolute candidates avoid Windows' implicit current-directory search.
+    local_command = str(Path(sysconfig.get_path("scripts")) / command)
+    suffixes = [""]
+    if os.name == "nt":
+        extensions = os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+        suffixes += [extension for extension in extensions.split(os.pathsep) if extension]
+    for suffix in suffixes:
+        local = shutil.which(local_command + suffix)
+        if local:
+            return local
+    return shutil.which(command)
 
 
 def installed_version(project: Mapping[str, object]) -> str | None:
@@ -124,6 +138,9 @@ def run_project(project_id: str, arguments: list[str], registry: dict | None = N
         raise ToolkitError(f"Command for {project_id} is not installed: {project['command'][0]}")
     command = [executable, *project["command"][1:], *arguments]
     env = os.environ.copy()
+    scripts = sysconfig.get_path("scripts")
+    parent_path = env.get("PATH", "")
+    env["PATH"] = scripts + (os.pathsep + parent_path if parent_path else "")
     env["CAE_TOOLKIT_HOME"] = str(runtime_root())
     env["CAE_TOOLKIT_DATA_DIR"] = str(data_dir())
     completed = subprocess.run(command, text=True, capture_output=True, env=env, check=False)

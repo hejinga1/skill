@@ -2,7 +2,7 @@
 
 ## 范围
 
-统一运行层接入六个核心项目：`geom-clean`、`tet-mesh-opt`、`glassmesh`、`threebar-assistant`、`hpcbridge`、`stiffness-post`，以及独立扩展 `hypermesh-expert`。不包含 CloudDesktopMCP、远程执行、云桌面和页面派发。
+统一运行层接入十二个已登记项目：`geom-clean`、`tet-mesh-opt`、`glassmesh`、`pingbigaimesh`、`envelopemesh`、`screwmesh`、`pcbmesh`、`fpcmesh`、`threebar`、`hpcbridge`、`stiffness-post`、`hypermesh-expert`。不包含 CloudDesktopMCP、远程执行、云桌面和页面派发。
 
 ## 接入方式
 
@@ -11,6 +11,11 @@
 | geom-clean | `../Geo_Clean` | `geom-clean` | 另有三个专用 MCP 命令 |
 | tet-mesh-opt | `../Mesh/TetMesh` | `tet-mesh-opt` | MCP 命令 `tet-mesh-opt-mcp` |
 | glassmesh | `../Mesh/GlassMesh` | `glassmesh` | MCP 命令 `glassmesh-mcp` |
+| pingbigaimesh | `../Mesh/pingbigaiMesh` | `pingbigaimesh` | MCP 命令 `pingbigaimesh-mcp` |
+| envelopemesh | `../Mesh/EnvelopeMesh` | `envelopemesh` | MCP 命令 `envelopemesh-mcp` |
+| screwmesh | `../Mesh/ScrewMesh` | `screwmesh` | MCP 命令 `screwmesh-mcp` |
+| pcbmesh | `../Mesh/PCBMesh` | `pcbmesh` | MCP 命令 `pcbmesh-mcp` |
+| fpcmesh | `../Mesh/FPCMesh` | `fpcmesh` | MCP 命令 `fpcmesh-mcp` |
 | threebar | `../CreateModel/ThreeBar` | `threebar-assistant` | MCP 命令 `threebar-assistant-mcp` |
 | hpcbridge | `../HPC/HPCBridge` | `hpcbridge` | MCP 命令 `hpcbridge-mcp` |
 | stiffness-post | `../PostProcess/StiffnessPost` | `stiffness-post` | MCP 命令 `stiffness-post-mcp` |

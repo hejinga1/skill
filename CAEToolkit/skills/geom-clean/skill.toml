@@ -1,10 +1,10 @@
 id = "geom-clean"
-version = "0.1.0"
+version = "0.6.0"
 type = "project"
-description = "Inspect and clean STEP or HM geometry with geom-clean."
+description = "Geometry-only STEP/HM cleanup, automatic repair, solid creation and letter-base component organization with default PANDORA prefix merging, direct single-file output and optional explicit in-place HM replacement."
 
 [capabilities]
-provides = ["geometry.clean"]
+provides = ["geometry.clean", "geometry.repair", "geometry.organize", "geometry.validate"]
 requires = []
 
 [compatibility]

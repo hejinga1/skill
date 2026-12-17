@@ -29,7 +29,7 @@ def parser():
     call.add_argument("--wait", action="store_true")
     for name in ("inspect", "generate", "optimize", "check", "preview-corners"):
         p = commands.add_parser(name)
-        p.add_argument("--input", required=True)
+        p.add_argument("--input", required=True, help="HM: commit accepted mesh to the same file; STP/STEP: produce <stem>-mesh.hm")
         p.add_argument("--components", help="Comma-separated actual component IDs")
         p.add_argument("--expected-model-sha256")
         p.add_argument("--hypermesh-path")
@@ -43,7 +43,7 @@ def parser():
             p.add_argument("--volume-tolerance", type=float)
             p.add_argument("--units", default="mm")
         if name in {"generate", "optimize", "preview-corners"}:
-            p.add_argument("--output-directory")
+            p.add_argument("--output-directory", help="STP output directory only; HM input always writes back to its original path")
             p.add_argument("--simlab-path", help="SimLab .bat/.exe launcher; configure after device migration")
             p.add_argument("--refine-corners", action="store_true")
             p.add_argument("--corner-ratio", type=float)

@@ -3,6 +3,7 @@ namespace eval ::ScrewBridge {
     variable scriptDir [file dirname [file normalize [info script]]]
 }
 source -encoding utf-8 [file join $::ScrewBridge::scriptDir validation.tcl]
+source -encoding utf-8 [file join $::ScrewBridge::scriptDir source_adapter.tcl]
 
 proc ::ScrewBridge::progress {path stage} {
     if {$path ne ""} {writeJson $path "\{\"stage\":[quote $stage]\}"}
@@ -21,12 +22,16 @@ proc ::ScrewBridge::listDiff {a b} {
     return $out
 }
 proc ::ScrewBridge::ensureCore {} {
-    if {[llength [info commands ::Screwmesh::hexBolt]]} {return}
-    source -encoding utf-8 [file join $::ScrewBridge::scriptDir screw_core.tcl]
+    if {![llength [info commands ::Screwmesh::hexBolt]]} {
+        source -encoding utf-8 [file join $::ScrewBridge::scriptDir screw_core.tcl]
+    }
+    if {![llength [info commands ::Screwmesh::ScrewMesh]]} {
+        source -encoding utf-8 [file join $::ScrewBridge::scriptDir structure_tet.tcl]
+    }
 }
 proc ::ScrewBridge::applyParams {params} {
     set values [dict create {*}$params]
-    foreach {key variable} {mesh_size meshSize mesh_min_size meshMinSize} {
+    foreach {key variable} {mesh_size meshSize mesh_min_size meshMinSize collapse collapse holnum holnum} {
         if {[dict exists $values $key]} {set ::Screwmesh::$variable [dict get $values $key]}
     }
     return $values
@@ -78,30 +83,34 @@ proc ::ScrewBridge::run {output componentsText params baseline progressPath stru
     set structures [componentsFromArg $structuresText]
     applyParams $params
     set values [dict create {*}$params]
-    set headLayers [expr {[dict exists $values head_layers] ? [dict get $values head_layers] : 2}]
+    set headLayers [expr {[dict exists $values head_layers] ? [dict get $values head_layers] : 1}]
     preflight $screws $structures
     set initial [snapshot]
     set records {}
     set allHex {}
+    set beforeByName {}
+    set boltsByName {}
     foreach name $screws {
         set cid [findComponent $name]
         set bolts [::Screwmesh::extractBolts $name]
         if {![llength $bolts]} {error "no bolts detected in component: $name"}
-        set before [componentIds elems $cid]
-        progress $progressPath screws
-        if {[llength $structures]} {
-            set code [catch {set count [::Screwmesh::GenScrewAndHole [list $name] $structures $::Screwmesh::meshSize $headLayers]} err]
-        } else {
-            set code [catch {set count [::Screwmesh::GenScrewHex [list $name] $::Screwmesh::meshSize $headLayers]} err]
-        }
-        if {$code} {error "screw meshing failed for $name: $err"}
-        if {$count <= 0} {error "screw meshing produced no bolts for $name"}
+        dict set beforeByName $name [componentIds elems $cid]
+        dict set boltsByName $name $bolts
+    }
+    set ::Screwmesh::selectScewCompList $screws
+    set ::Screwmesh::selectCompList $structures
+    progress $progressPath screws
+    set code [catch {set count [::Screwmesh::GenScrewAndHole $screws $structures $::Screwmesh::meshSize $headLayers]} err]
+    if {$code} {error "screw meshing failed: $err"}
+    if {$count <= 0} {error "screw meshing produced no bolts"}
+    foreach name $screws {
+        set cid [findComponent $name]
         set after [componentIds elems $cid]
-        set mine [lsort -integer [listDiff $after $before]]
+        set mine [lsort -integer [listDiff $after [dict get $beforeByName $name]]]
         if {![llength $mine]} {error "screw meshing produced no elements for $name"}
         *createmark elems 1 {*}$mine
         set bbox [hm_getboundingbox elems 1 2 0 0]
-        dict set records $name [dict create component_id $cid bolt_count [llength $bolts] elements $mine bbox $bbox]
+        dict set records $name [dict create component_id $cid bolt_count [llength [dict get $boltsByName $name]] elements $mine bbox $bbox]
         lappend allHex {*}$mine
     }
     progress $progressPath write
@@ -152,6 +161,7 @@ proc ::ScrewBridge::dispatch {operation source components params report output b
         switch -- $operation {
             inspect {set result [inspect $components]}
             run {set result [run $output $components $params $baseline $progressPath $structuresText]}
+            run_structure_tet {set result [runOriginalStructureTet $output $components $params $baseline [lindex $args 1] [lindex $args 2]]}
             validate {set result [validate $components $params $baseline $structuresText]}
             default {error "unsupported operation"}
         }

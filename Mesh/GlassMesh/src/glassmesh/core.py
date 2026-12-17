@@ -12,7 +12,7 @@ class MeshError(ValueError):
 
 
 DEFAULTS = {"mesh_size": 0.8, "mesh_min_size": 0.025, "jacobian": 0.7,
-            "corner_size": 0.3, "corner_arc_factor": 1.2, "thick_layers": 4,
+            "corner_size": 0.3, "corner_arc_factor": 1.1, "thick_layers": 4,
             "skip_meshed_faces": True, "material": "CG5"}
 
 
@@ -55,28 +55,28 @@ def plan_digest(plan):
 
 
 class GlassMesh:
-    def plan(self, input_path, component_name, *, output_path, parameters=None):
+    def plan(self, input_path, component_name, *, output_path=None, parameters=None):
         from .executor import code_digest
         source = Path(input_path).expanduser().resolve(strict=True)
         if not source.is_file() or source.suffix.lower() != ".hm" or not source.stat().st_size:
             raise MeshError("input_path must be a nonempty .hm file")
         if not isinstance(component_name, str) or not component_name.strip() or len(component_name) > 160 or any(c in component_name for c in "\n\r\x00"):
             raise MeshError("component_name is required")
-        dest = Path(output_path).expanduser().resolve()
+        if output_path is None:
+            raise MeshError("output_path is required")
+        requested = Path(output_path).expanduser()
+        dest = requested.resolve()
         if dest == source:
             raise MeshError("output_path must be different from input_path")
-        if dest.suffix.lower() != ".hm" or dest.exists() or dest.is_symlink():
+        if requested.is_symlink() or dest.suffix.lower() != ".hm" or dest.exists() or dest.is_symlink():
             raise MeshError("output_path must be a new .hm file; existing outputs are refused")
         if not dest.parent.is_dir():
             raise MeshError("output parent directory must exist")
         values = validate_parameters(parameters)
-        expected_component = f"TP-LENS-R-{values['material']}"
-        if component_name.strip() != expected_component:
-            raise MeshError(f"component_name must be exactly {expected_component} for material {values['material']}")
-        plan = {"input_path": str(source), "input_sha256": digest(source),
+        plan = {"input_path": str(source), "input_sha256": digest(source), "input_format": ".hm",
                 "output_path": str(dest), "component_name": component_name.strip(),
                 "parameters": values, "code_sha256": code_digest(),
-                "stages": ["split", "seams", "secondary_split", "hardpoints", "surface", "solids", "independent_reload"],
+                "stages": ["partitionGlass", "addCornerHardPoints", "meshGlassFaces", "finishGlassMesh", "independent_reload"],
                 "units": "model_units", "geometry_preflight": False}
         plan["plan_id"] = plan_digest(plan)
         return plan

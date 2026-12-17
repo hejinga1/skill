@@ -77,6 +77,8 @@ class Config:
         suffixes = {".bat", ".exe"} if name == "simlab_path" else {".exe"}
         if not path.is_file() or path.suffix.lower() not in suffixes:
             raise ConfigurationError(f"{prefix}_PATH_INVALID", f"启动文件不存在或类型不支持：{path}")
+        if prefix == "HYPERMESH" and path.name.lower() != "hmbatch.exe":
+            raise ConfigurationError("HEADLESS_HYPERMESH_REQUIRED", "TetMesh 禁止 GUI 启动器；请配置 hmbatch.exe")
         if os.name != "nt":
             raise ConfigurationError("UNSUPPORTED_NATIVE_PLATFORM", "当前 CAE 后端需要 Windows；MCP/API/CLI 接口与 harness 无关。")
         if prefix == "SIMLAB":

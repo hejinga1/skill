@@ -390,7 +390,15 @@ proc ::PCBMesh::PrepareWork {board rows} {
     set name "__PCBMesh_WORK_$board"
     if {[Exists comps $name]} {
         if {[Get stage] ni {surface volume}} {error "PCB work component already exists: $name"}
-        set WorkId [FindComp $name]; return $WorkId
+        set WorkId [FindComp $name]
+        set owned {}
+        foreach face [Ids faces] {
+            set owner [hm_getvalue faces id=$face dataname=collector]
+            if {$owner == $WorkId} {lappend owned $face}
+        }
+        if {![llength $owned]} {error "Existing PCB work component has no recoverable owned faces; provide the original split HM"}
+        set OwnedFaces [lsort -integer -unique $owned]
+        return $WorkId
     }
     if {[Get stage] eq "volume"} {error "Volume stage requires the saved surface-stage HM"}
     set solids [CompIds solids $board]

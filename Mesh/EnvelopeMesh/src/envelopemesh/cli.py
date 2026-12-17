@@ -37,7 +37,7 @@ def main(argv=None):
     plan.add_argument("--components", default="")
     plan.add_argument("--solids", default="")
     plan.add_argument("--parameters", default="{}")
-    plan.add_argument("--allow-partial", action="store_true", help="Publish successful targets when other targets fail")
+    plan.add_argument("--allow-partial", action="store_true", help="Record partial targets without publishing a partial HM; return the previous accepted HM")
     inspect = sub.add_parser("inspect")
     inspect.add_argument("--input", required=True)
     inspect.add_argument("--components", default="")

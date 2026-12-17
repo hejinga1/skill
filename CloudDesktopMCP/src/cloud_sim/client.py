@@ -70,16 +70,23 @@ class Client:
         target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         require(type(entry["size"]) is int and 0 < entry["size"] <= 2 * 1024**3, "artifact-size-limit")
         partial = target.with_name(target.name + ".partial")
-        with partial.open("xb") as stream:
-            offset = 0
-            while offset < entry["size"]:
-                row = self.call("POST", "/v1/artifact-chunk", {"case_id": case_id, "name": artifact_name, "offset": offset})
-                chunk = base64.b64decode(row["data"], validate=True)
-                require(0 < len(chunk) <= CHUNK_SIZE and offset + len(chunk) <= entry["size"] and row["size"] == entry["size"], "invalid-artifact-chunk")
-                stream.write(chunk)
-                offset += len(chunk)
-        require(sha(partial) == entry["sha256"], "artifact-checksum-mismatch", 409)
-        # Hard-link creation cannot overwrite a target created during the transfer.
-        os.link(partial, target)
-        partial.unlink()
+        created = False
+        try:
+            with partial.open("xb") as stream:
+                created = True
+                offset = 0
+                while offset < entry["size"]:
+                    row = self.call("POST", "/v1/artifact-chunk", {"case_id": case_id, "name": artifact_name, "offset": offset})
+                    chunk = base64.b64decode(row["data"], validate=True)
+                    require(0 < len(chunk) <= CHUNK_SIZE and offset + len(chunk) <= entry["size"] and row["size"] == entry["size"], "invalid-artifact-chunk")
+                    stream.write(chunk)
+                    offset += len(chunk)
+            require(sha(partial) == entry["sha256"], "artifact-checksum-mismatch", 409)
+            # Hard-link creation cannot overwrite a target created during the transfer.
+            os.link(partial, target)
+        finally:
+            # Only remove the partial created by this invocation. A pre-existing
+            # partial belongs to another transfer and must remain untouched.
+            if created:
+                partial.unlink(missing_ok=True)
         return {"local_file": str(target), **entry}

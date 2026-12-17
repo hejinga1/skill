@@ -1,5 +1,5 @@
 id = "glassmesh"
-version = "0.1.0"
+version = "0.2.1"
 type = "project"
 description = "Run the source-synchronized single-solid glass Hex8 pipeline, including secondary split and Mapping, while enforcing portable API exposure boundaries."
 

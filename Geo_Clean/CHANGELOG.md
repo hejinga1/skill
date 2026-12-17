@@ -8,7 +8,7 @@
 - 新增 `surfacecreateruled_selfstitch` 补面方法：在两长边界间生成精确直纹面并用 `*selfstitchcombine` 缝合；旧 `surfacesplineonlinesloop_67` 保留为后备，`stitch_tolerance` 可配置。
 - 成体参数由非法 `-1` 改为文档值；Runner 缺陷签名改为实体/边界标识，修复无关删除导致既有缺口被误判为新增缺陷，以及删除失败后同组件补面被永久阻挡的问题。
 - 本机 `config.local.yaml` 增加 `*PLASTIC*` solid 用途与直纹面策略；真实文件端到端验证：PLASTIC 两个曲边缺口补面、两条残留窄条删除后自由边归零。METAL 的 2 个无效实体与封闭壳无法成体仍未处理。
-- 未指定 `--output-dir` 时任务目录时间戳改为 `<stem>_MMDD_HHMM`（默认仍位于输入文件同目录）；同分钟冲突仍追加 `_01`/`_02`。
+- 输出位置不再创建时间戳任务目录；早期 `<stem>_MMDD_HHMM>` 方案已由直接单文件输出替代。
 - 任务结束只保留最终 `<stem>.hm`：审计 `audit/operations.jsonl`、输入快照、`organized/delete/patch/solids` 阶段 HM、日志和临时请求全部删除；删除失败如实返回。
 - 新增 `merge_requires_assembly`（默认 true）；设为 false 时组件只按名称归并、忽略 Assembly 归属差异，合并后仍校验实体计数与原生引用。本机 `config.local.yaml` 已设为 false。
 - 调整 Runner 顺序为“几何修复 → 修复后成体 → 组件分类合并/删除空组件 → 合并后扫描 → 最终重载复检”；`organize_components` 新增 `deleted_empty_component_ids`。
@@ -23,6 +23,11 @@
 - STEP 元数据扫描改为内存映射分块匹配，避免大型 STEP 文件一次性载入内存。
 - 原生启动重试改为分块扫描完整日志中的 bootstrap 标记，避免长日志尾部截断导致已运行 Tcl 的崩溃被误判为启动失败。
 - 明确 SKILL 职责边界：只负责几何清理/修复/整理/归类及验收；不负责网格生产、求解、HPC、后处理或软件许可证管理等其它任务。临时网格仅可用于实体/面封闭性检查，不得进入最终交付 HM。
+- MCP 工具注册显式发布绑定方法的 `__signature__`，避免 FastMCP 1.30 等版本将实例 `self` 暴露为必填参数；新增三个服务全部工具的真实 Schema 回归测试。
+- 默认输出改为在输入目录直接保存单个 HM，不再创建时间戳任务文件夹；`.stp/.step` 输出 `<stem>.hm`，`.hm` 输出 `<stem>-01.hm` 并递增，`--output-dir` 必须已存在且直接接收文件。临时工作目录移到 runtime/系统临时目录并彻底清理，原地模式语义保持不变。
+- 默认启用首条 `prefix` 组件族归并规则：按 `base` 捕获值优先归并 body/copy/数字后缀组件，目标名保留尾部下划线；默认支持 PANDORA MET/PLA 族前缀。
+- 默认启用第二条 `alpha_suffix` 字母基名规则：组件名字母基名相同、仅末尾数字段或数字分隔符不同时归为同一类；大小写和基名内部字母差异仍保持分类。
+- SKILL 明确可修复破面/缺口/游离面自动处理并复检，不询问是否修复；证据不足、用途不明或无法可靠修复时才停止并报告。
 
 ## 1.0.1
 

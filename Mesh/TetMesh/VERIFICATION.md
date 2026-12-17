@@ -1,6 +1,21 @@
 # 验证记录
 
-下述为历史原生验证记录。本地1.0.2仅补齐接入文档打包，未重跑原生验收；新wheel尚待构建与隔离安装，不能引用旧包作为整改交付。
+## 本轮整改（2026-12-16）
+
+- STP/STEP→`<stem>-mesh.hm`；HM 独立验收后原子提交到输入原路径，不另存第二个最终 HM。
+- 当前内置脚本网格算子保持，默认参数与脚本一致；默认不四角加密，开启自动优化，禁止 GUI 启动。
+- 原位复制/提交失败、复制后取消、外部修改输入、STP 无验收网格、优化失败的原位回退及重复查询、queued取消清理已有回归。
+- 已执行 TetMesh 207 项回归通过、CAEToolkit 44 项通过；独立 stdio MCP 初始化/12 个共享 Schema 发现通过，Python AST 通过。
+- 实际 HyperMesh 2020 / SimLab 2026 合成小模型 9 用例通过：HM inspect、原位默认生成/自动优化、check；STP inspect、生成 `<stem>-mesh.hm`/默认自动优化、check；HM/STP 错误选择失败；运行中取消。
+- 两个生成用例的 generation_status、optimization_status 均 success，独立重载 validation_passed=true；全部 9 个作业中间目录已删除，返回文件数均最多一个，STP 源哈希不变，HM 原位内容已更新，失败/取消没有覆盖原始输入。
+- 软件调用采用 hmbatch 和 SimLab -nographics/隐藏进程；本轮没有运行 GUI 入口。以上是合成小模型证据，不代表任意生产模型、所有原生兜底或四角路径均已验收。
+- 当前 `tet_mesh_opt-1.0.2-py3-none-any.whl` 标准构建、包内源码逐字节检查、非 editable 隔离安装通过；隔离导入确认新输入模式和 publication 模块，已安装 MCP 12 Schema 精确匹配且 runtime-info 通过。临时构建/安装文件已删除，未发布或安装到用户 Skill 环境。
+- `tet-mesh-opt` 包装 Skill 校验及 ZIP 结构检查通过；临时构建文件已删除。
+- 临时文件使用受控登记，终态清理；服务任务记录不是模型交付物。
+
+## 历史记录（不替代本轮原位/STP 验收）
+
+下述为历史原生验证记录。旧版本的路径、检查点复用及一次性结果读取策略已被本轮契约替代，不能引用旧包作为当前整改交付。
 
 环境：Windows x64、Python 3.12.13、HyperMesh 2020.0.0.71、SimLab 2026。
 算法基线 `2026.11.14-single.13`，本工程修订 `portable.1`。

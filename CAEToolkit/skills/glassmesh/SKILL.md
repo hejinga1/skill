@@ -1,23 +1,38 @@
 ---
 name: glassmesh
-description: 对精确指定的单块未切分玻璃组件执行源同步的 portable HyperMesh Hex8 自动流程（含二次切割与 Mapping），并依据原始 Glassmesh.tcl 识别分阶段、恢复、策略覆盖和诊断能力的暴露边界。
+description: 对指定的单块未切分玻璃组件执行源同步的 portable HyperMesh Hex8 自动流程（含二次切割与 Mapping），遵循原始 Glassmesh.tcl 的组件命名、四步入口和算法逻辑，并识别分阶段、恢复、策略覆盖和诊断能力的暴露边界。
 ---
 
 # 玻璃网格
 
+## Mesh 全局约束（必须执行）
+
+- 只接受 `.hm` 输入，最终只交付一个 `.hm`；不接受 STEP 或其它格式作为公共输入。
+- 只负责网格划分、网格优化、质量检查和独立重载验收；拒绝几何修复、材料、属性、接触、摩擦、绑定、载荷、工况、求解、HPC、后处理及 CAD 语义修复等非网格任务。
+- 不检查用户软件许可证，不要求许可证证明或日志；直接调用用户已配置的 HyperMesh/SimLab 和脚本，实际报错时如实报告。
+- 任务成功、失败或取消都清理全部中间文件。失败时返回最近一个已验收的上一步 HM；没有成功步骤时返回原始输入 HM，并在结果中给出 `fallback_path` / `fallback_sha256`。
+
+## 指定原脚本约束（必须执行）
+
+- 严格依据指定来源标识 `PluginResourcePack/Mesh/Glassmesh.tcl`（相对标识，不是运行时路径；原文件位置由用户/部署配置提供）；212 个非 GUI 过程的名称、参数和函数体保持原样，SHA-256 为 `01a67f198008f0a8b893548fd816dd91c8809b7515901db14f36dda92a6b2c26`，源指纹见 `src/glassmesh/native/source_contract.json`。
+- run 直接调用原 `generateGlassMesh`，依次为 `partitionGlass` → `addCornerHardPoints` → `meshGlassFaces` → `finishGlassMesh`；不自行拆解、替换或重排原流程。
+- driver 复现原自动按钮的前置保存与 `withPerfOptions { generateGlassMesh }` 调用；组件选择后调用原 `normalizeGlassCompName`，不在 plan 阶段擅自拒绝或改名。
+- `corner_arc_factor` 默认是原脚本的 `1.1`，不得继续用适配器的 1.2 默认覆盖。二次 9→17 切割、Mapping、壳配对、厚度网格及集合审计均沿用原过程。
+- 原 GUI 回调不作为 MCP 工具。输入不适用、原脚本报错或验收失败时如实返回回退 HM，不修改算法或放宽检查。
+
 ## 适用场景
 
-Windows HyperMesh 2020 上已有 HM，包含单个未切分、无已有单元的玻璃实体。精确组件名需符合 `TP-LENS-R-<material>`，plan 阶段即校验组件名与 material 精确匹配。当前 portable 入口执行源脚本自动全流程：九宫格切分 → 接缝抑制 → 二次 9→17 区域切割 → 四角/缺口硬点 → 表面网格与角区 Mapping → 上下壳投影 → 厚度 Hex8 → 14 个集合与最终审计。不负责 STEP 导入、Geom-Clean、SimLab、Abaqus 或求解。
+Windows HyperMesh 2020 上已有 HM，包含单个未切分、无已有单元的玻璃实体。组件名按原脚本 `normalizeGlassCompName` 规则处理为 `TP-LENS-R-<material>`；命名冲突或改名失败时保留原脚本的提示与回退行为。当前 portable 入口执行源脚本自动全流程：九宫格切分 → 接缝抑制 → 二次 9→17 区域切割 → 四角/缺口硬点 → 表面网格与角区 Mapping → 上下壳投影 → 厚度 Hex8 → 14 个集合与最终审计。不负责 STEP 导入、Geom-Clean、SimLab、Abaqus 或求解。
 
 ## 原始脚本能力与当前暴露
 
 | 原始 `Glassmesh.tcl` 能力 | 当前 portable API |
 |---|---|
-| `generateGlassMesh` 自动全流程 | 已暴露；内部依次执行 split/seams/secondary_split/hardpoints/surface/solids |
+| `generateGlassMesh` 自动全流程 | 已暴露；直接调用原 `generateGlassMesh` 四步入口 |
 | 手动分阶段：`partitionGlass`、`addCornerHardPoints`、`meshGlassFaces`、`finishGlassMesh` | 未暴露为独立公共工具 |
 | 二次区域切割 9→17：`splitSecondaryRegions` / `SecondarySplit::run` | 已包含并自动执行；不是独立公共工具 |
 | 角区 Mapping：`Glassmesh::Mapping::replace` / `Mapping::finalAudit` | 已包含并自动执行；不是独立公共工具 |
-| 人工面网格与冷重载恢复：`meshGlassFacesManual`、`manualSurfaceComplete`、`resumeGlassSurfaceState` | helper 已包含在 core，但公共 API 未暴露；当前拒绝已有单元，retry 完整重跑 |
+| 人工面网格与冷重载恢复：`meshGlassFacesManual`、`manualSurfaceComplete`、`resumeGlassSurfaceState` | helper 已包含在 core，但公共 API 未暴露；retry 从原始 HM 完整重跑 |
 | 补带策略 `bandPolicy=auto|forceSkip|forceStrict` | core 有变量，公共 plan 参数未暴露；只能自动判定 |
 | 面分类、上下配对、四角侧面边、上下面 bbox 诊断报告 | core 仅有按需加载器；诊断文件未随包内置，且未暴露为 MCP 工具 |
 | GUI 选择、保存和面板 | 已从 headless core 移除 |
@@ -27,16 +42,16 @@ Windows HyperMesh 2020 上已有 HM，包含单个未切分、无已有单元的
 ## 前置检查
 
 1. `cae capabilities` 中 `glassmesh` 可用。
-2. 运行 `cae run glassmesh -- runtime-info`，核对 hmbatch 路径和配置；该命令不启动软件。
-3. 用户明确输入 HM、精确组件名和新输出 HM 路径；输出父目录必须存在。
+2. 运行 `cae run glassmesh -- runtime-info`，核对 hmbatch 路径和配置；原生 runtime 工作目录必须为 ASCII 路径，或具有可用的 Windows 8.3 短路径别名。该命令不启动软件。
+3. 用户明确输入 HM、组件名和新输出 HM 路径；输出父目录必须存在。
 4. 确认尺寸采用模型原坐标单位，不自动推断或转换为 mm。
-5. 告知用户 run 会启动 HyperMesh、写入冻结副本并占用许可证；HyperMesh 安装须提供 Abaqus explicit 模板，driver 会从 `TEMPLATES_DIR` 自动解析并写入作业临时 `hypermesh.ini`。
+5. 告知用户 run 会启动 HyperMesh 并写入冻结副本；不检查或管理许可证。HyperMesh 安装须提供 Abaqus explicit 模板，driver 会从 `TEMPLATES_DIR` 自动解析并写入作业临时 `hypermesh.ini`。
 
 ## 调用方式
 
 ```bash
-cae run glassmesh -- plan --input <input.hm> --component <精确组件名> --output <new-output.hm> --parameters '<JSON>'
-cae run glassmesh -- inspect --input <input.hm> --component <精确组件名> --wait
+cae run glassmesh -- plan --input <input.hm> --component <组件名> --output <new-output.hm> --parameters '<JSON>'
+cae run glassmesh -- inspect --input <input.hm> --component <组件名> --wait
 cae run glassmesh -- run --plan <计划文件> --confirmed --wait
 cae run glassmesh -- status <job_id>
 cae run glassmesh -- result <job_id>
@@ -51,7 +66,7 @@ cae run glassmesh -- result <job_id>
 | 参数 | 必填 | 说明 |
 |---|---|---|
 | `--input` | 是 | 执行机上的已有 HM |
-| `--component` | plan 必填 | 精确玻璃组件名；inspect 时可省略 |
+| `--component` | plan 必填 | 玻璃组件名；run 按原脚本规范改名，inspect 时可省略 |
 | `--output` | plan 必填 | 新 HM 路径，不得覆盖源模型 |
 | `--parameters` | 否 | JSON 对象，尺寸使用模型单位 |
 | `--plan` | run 必填 | `plan` 返回的精确计划 |
@@ -67,10 +82,10 @@ cae run glassmesh -- result <job_id>
 | `mesh_min_size` | 0.025 | 最小尺寸 |
 | `jacobian` | 0.7 | Jacobian 阈值 |
 | `corner_size` | 0.3 | 角区尺寸 |
-| `corner_arc_factor` | 1.2 | portable 契约默认；源 `Glassmesh.tcl` 默认 1.1，driver 按计划传入 1.2 |
+| `corner_arc_factor` | 1.1 | 与原 `Glassmesh.tcl`、命名空间和 reset 默认值一致 |
 | `thick_layers` | 4 | 厚度分层数 |
-| `skip_meshed_faces` | true | 兼容参数；当前 portable 输入要求无已有单元，正常流程中不起作用 |
-| `material` | CG5 | 目标材料标识，需与组件和项目契约一致 |
+| `skip_meshed_faces` | true | 保留原脚本语义；正常新建流程中不起作用 |
+| `material` | CG5 | 目标材料标识，用于原脚本组件命名与集合命名 |
 
 ## 操作流程
 
@@ -95,10 +110,10 @@ cae run glassmesh -- result <job_id>
 
 ## 失败、取消与恢复
 
-- 失败不自动改名、重试或交付半成品。
-- `cancel_job` 只取消本项目拥有的作业；清理失败前不得开始另一原生执行。
+- 失败不自动重试或交付半成品；返回最近一个已验收的上一步 HM（无则原输入），并清理全部中间文件。组件改名严格沿用原脚本逻辑。
+- `cancel_job` 只取消本项目拥有的作业；queued 取消立即清理，running 取消由 worker 终止所属进程后清理；清理失败前不得开始另一原生执行。
 - `retry_job` 需要再次明确确认，且只重跑同一计划；输入或代码变化必须新建计划。
-- 不覆盖已有输出；tempcomp、目标涂层组件或集合命名冲突时停止并让用户修正。
+- 不覆盖已有输出；既有空涂层组件、旧目标集合和 tempcomp 视为本任务拥有的可变对象，可在冻结副本内清理或重建，不修改源 HM。涂层组件若已有非空单元，仍可能触发最终集合精确划分验收失败。
 - 需要人工面网格恢复、单独分阶段执行、显式 `bandPolicy` 覆盖或诊断报告时，转独立原生 HyperMesh/脚本流程；当前 portable retry 不复用跨会话 Tcl 状态。正常 run 已自动包含二次切割与 Mapping。
 
 ## 实机验收状态

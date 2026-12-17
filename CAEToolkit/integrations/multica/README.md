@@ -12,7 +12,7 @@ python scripts/install_projects.py
 cae capabilities
 ```
 
-引导安装默认安装 `../` 下的六个核心项目和 HyperMeshExpert。仅需部分能力时，在 `CAEToolkit` 内单独安装对应目录。
+引导安装默认安装 `../projects.toml` 登记的全部十二个项目。仅需部分能力时，在 `CAEToolkit` 内单独安装对应目录。
 
 ## 导入 Skill
 

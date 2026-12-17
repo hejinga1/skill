@@ -19,11 +19,11 @@ def field(kind, description, default=..., **extras):
 
 
 MODEL = {
-    "input_model_path": field("string", "Existing model; generation/inspection accept HM/STEP, optimization/check require HM."),
+    "input_model_path": field("string", "Nonempty HM or STP/STEP. HM writes its accepted mesh back to the input path; STP generates <stem>-mesh.hm. Existing mesh optimize/check requires HM."),
     "component_ids": field(["array", "null"], "Actual component IDs bound to expected_model_sha256; null selects all for inspection/check.", None,
         items={"type": "integer", "minimum": 1}, uniqueItems=True),
     "expected_model_sha256": field(["string", "null"], "Model SHA-256 returned by inspection; reject stale component IDs.", None),
-    "hypermesh_path": field(["string", "null"], "HyperMesh hmbatch.exe; single call overrides environment/configuration.", None),
+    "hypermesh_path": field(["string", "null"], "Headless HyperMesh hmbatch.exe only; GUI launchers are rejected. Single call overrides environment/configuration.", None),
 }
 PARAMETERS = {
     "element_size": field("number", "Global element size in millimeters.", 0.5, exclusiveMinimum=0),
@@ -35,16 +35,16 @@ PARAMETERS = {
     "units": field("string", "Input geometry and sizes use millimeters; no implicit unit conversion.", "mm", enum=["mm"]),
 }
 GENERATE = {
-    "output_directory": field(["string", "null"], "Output directory; defaults to <input directory>/mesh. The HM file keeps the input model stem, the directory is created when missing, and an existing output is overwritten.", None),
+    "output_directory": field(["string", "null"], "STP/STEP output directory; defaults to the input directory. Output <stem>-mesh.hm must not exist. HM input is committed in place and cannot be redirected.", None),
     "simlab_path": field(["string", "null"], "Required SimLab .bat/.exe launcher, resolved from call > environment > config. Configure after installation or device migration.", None),
     "refine_corners": field("boolean", "Use global XY four-corner refinement.", False),
     "corner_ratio": field("number", "Global X bbox width / corner length; greater than two.", 5.0),
     "corner_size": field("number", "Corner size in mm; <= global size and > 4 * minimum size.", 0.3),
     "hole_elements": field("integer", "Circle segmentation; zero disables the control.", 8, minimum=0),
-    "auto_optimize": field("boolean", "Optimize after every selected solid generates successfully.", True),
+    "auto_optimize": field("boolean", "Enabled by default: run the script's component optimization after all selected solids generate successfully. Change defaults only when explicitly requested.", True),
     "native_fallback": field("boolean", "Allow HyperMesh fallback after a SimLab compute failure, never after cancellation/cleanup failure.", True),
     "native_merge_tolerance": field(["number", "null"], "Native node equivalence tolerance in mm; null uses 0.2 * minimum_size.", None),
-    "preserve_failed_mesh": field("boolean", "Retain owned problem meshes/checkpoints for diagnostics.", True),
+    "preserve_failed_mesh": field("boolean", "Retain owned problem meshes/checkpoints only during execution; terminal cleanup removes them.", True),
     "simlab_timeout_seconds": field(["integer", "null"], "Per SimLab invocation timeout; null uses configuration.", None),
 }
 
@@ -60,7 +60,7 @@ def build_tools():
     mesh["component_ids"] = field("array", "Explicit actual component IDs.", items={"type": "integer", "minimum": 1}, minItems=1, uniqueItems=True)
     return [
         spec("tet_mesh_runtime_info", "runtime_info", "Read configuration/version/software paths without launching CAE; remind users to configure SimLab after installation or migration.", {}),
-        spec("tet_mesh_inspect", "inspect", "Inspect a frozen HM/STEP model; return actual component IDs and a model SHA-256. Queues a native read job.", MODEL, ("input_model_path",)),
+        spec("tet_mesh_inspect", "inspect", "Inspect a frozen .hm model; return actual component IDs and a model SHA-256. Queues a native read job.", MODEL, ("input_model_path",)),
         spec("tet_mesh_generate", "generate", "Generate Tet4, optionally refine corners and optimize. Returns queued job_id, not mesh acceptance. Read job_result for separate generation/optimization/reload validation.", mesh, ("input_model_path", "component_ids")),
         spec("tet_mesh_optimize", "optimize", "Optimize existing Tet4/Tet10 on a model copy. Validated Tet4 candidates preserve source mesh and clone component properties; result returns actual candidate IDs, not solver-ready node/element reference transfer.", mesh, ("input_model_path", "component_ids")),
         spec("tet_mesh_check", "check", "Check selected Tet4 quality, signed volume and boundary topology in a frozen HM. Does not require SimLab. Queued result must pass all reported checks.", {**MODEL, **PARAMETERS}, ("input_model_path",)),
@@ -69,7 +69,7 @@ def build_tools():
         spec("tet_mesh_job_result", "job_result", "Read final stage states, model hash, component mappings, quality and independent reload acceptance.", {"job_id": field("string", "Job ID.")}, ("job_id",)),
         spec("tet_mesh_job_log", "job_log", "Read owned worker/HyperMesh logs.", {"job_id": field("string", "Job ID."), "lines": field("integer", "Maximum trailing lines.", 100, minimum=1, maximum=2000)}, ("job_id",)),
         spec("tet_mesh_cancel_job", "cancel_job", "Cancel an owned job; queued cancellation is immediate and native cancellation waits for process cleanup.", {"job_id": field("string", "Job ID.")}, ("job_id",)),
-        spec("tet_mesh_retry_job", "retry_job", "Retry a terminal non-successful job with identical input hash/parameters/code. Reuse verified generation checkpoints where available; otherwise start an isolated attempt.", {"job_id": field("string", "Job ID.")}, ("job_id",)),
+        spec("tet_mesh_retry_job", "retry_job", "Retry a terminal non-successful job with identical input hash/parameters/code. Start a full isolated rerun from the original HM; cleaned checkpoints are not reused.", {"job_id": field("string", "Job ID.")}, ("job_id",)),
         spec("tet_mesh_list_jobs", "list_jobs", "List persistent jobs across all API/MCP/CLI adapters sharing the runtime directory.", {"limit": field("integer", "Maximum jobs.", 20, minimum=1, maximum=200)}, ()),
     ]
 

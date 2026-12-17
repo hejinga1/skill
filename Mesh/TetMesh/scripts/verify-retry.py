@@ -39,7 +39,7 @@ parent = wait("strict_quality_failure", api.call("tet_mesh_generate", {
     "simlab_timeout_seconds": 90,
 }))
 assert not parent["success"] and parent["generation_status"] == "success", parent
-resumed = wait("resume_verified_generation", api.call("tet_mesh_retry_job", {"job_id": parent["job_id"]}))
-assert not resumed["success"], "Unchanged failing quality threshold must not become successful"
-assert resumed["native"]["solids"][0].get("resumed") == 1, resumed.get("error")
-print(json.dumps({"cancelled_retry_passed": True, "checkpoint_reused": True, "strict_quality_failure_preserved": True}))
+rerun = wait("full_rerun_after_failure", api.call("tet_mesh_retry_job", {"job_id": parent["job_id"]}))
+assert not rerun["success"], "Unchanged failing quality threshold must not become successful"
+assert rerun["native"]["solids"][0].get("resumed", 0) == 0, rerun.get("error")
+print(json.dumps({"cancelled_retry_passed": True, "full_rerun": True, "strict_quality_failure_preserved": True}))

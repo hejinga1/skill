@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from .config import Config
-from .util import atomic_json, digest, hex_literal, hidden_process, process_identity, short_path, terminate_owned, write_request
+from .util import digest, hex_literal, hidden_process, launch_native, process_identity, recover_process_record, short_path, terminate_owned, write_request
 
 RESOURCES = Path(__file__).resolve().parent / "native"
 
@@ -91,19 +91,26 @@ def stop_monitors(directory: Path, timeout=110):
 
 
 def recover_native(directory: Path):
-    flag = directory / "cancel.flag"
-    flag.write_text("cancel\n", encoding="utf-8")
+    directory = Path(directory)
+    if not directory.exists():
+        return
+    try:
+        (directory / "cancel.flag").write_text("cancel\n", encoding="utf-8")
+    except FileNotFoundError:
+        if not directory.exists():
+            return
+        raise
     # Terminate recorded owned processes by PID + birth before waiting on monitors,
     # so a dead monitor can no longer strand a live child past the timeout.
     manifests = sorted(directory.glob("*/native-process.json"))
-    for manifest in manifests:
-        data = json.loads(manifest.read_text(encoding="utf-8"))
-        terminate_owned(data["pid"], data.get("identity"))
+    try:
+        for manifest in manifests:
+            recover_process_record(manifest)
+    except (RuntimeError, OSError) as exc:
+        if not directory.exists():
+            return
+        raise NativeError("PROCESS_CLEANUP_FAILED", str(exc)) from exc
     stop_monitors(directory)
-    for manifest in manifests:
-        data = json.loads(manifest.read_text(encoding="utf-8"))
-        if process_identity(data["pid"]) == data.get("identity"):
-            raise NativeError("PROCESS_CLEANUP_FAILED", "Owned HyperMesh process is still alive")
 
 
 class Executor:
@@ -139,31 +146,32 @@ class Executor:
         exe = Path(values["hypermesh_path"])
         started = time.monotonic()
         with (directory / "native.log").open("wb") as log:
-            process = subprocess.Popen([str(exe), "-tcl", str(short_path(bootstrap))], cwd=short_path(directory),
-                env=native_environment(exe, short_path(directory), values.get("simlab_path", "")),
-                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, **hidden_process())
-            identity = process_identity(process.pid)
-            atomic_json(directory / "native-process.json", {"pid": process.pid, "identity": identity})
-            interrupted = None
-            try:
-                while process.poll() is None:
-                    reason = "CANCELLED" if self.cancelled() else (
-                        "NATIVE_TIMEOUT" if time.monotonic() - started > self.config.timeout_seconds else None)
-                    if reason and interrupted is None:
-                        interrupted = (reason, time.monotonic())
-                        (self.job_directory / "cancel.flag").write_text(reason, encoding="utf-8")
-                    if interrupted and time.monotonic() - interrupted[1] > self.config.cancel_grace_seconds:
-                        stop_monitors(self.job_directory, self.config.cancel_grace_seconds)
-                        terminate_owned(process.pid, identity)
-                        process.wait(timeout=20)
-                    time.sleep(0.1)
-            except BaseException:
+            with launch_native(directory / "native-process.json",
+                    [str(exe), "-tcl", str(short_path(bootstrap))], identity_reader=process_identity,
+                    cwd=short_path(directory),
+                    env=native_environment(exe, short_path(directory), values.get("simlab_path", "")),
+                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, **hidden_process()) as (process, identity):
+                interrupted = None
                 try:
-                    stop_monitors(self.job_directory, self.config.cancel_grace_seconds)
-                finally:
-                    terminate_owned(process.pid, identity)
-                    process.wait(timeout=20)
-                raise
+                    while process.poll() is None:
+                        reason = "CANCELLED" if self.cancelled() else (
+                            "NATIVE_TIMEOUT" if time.monotonic() - started > self.config.timeout_seconds else None)
+                        if reason and interrupted is None:
+                            interrupted = (reason, time.monotonic())
+                            (self.job_directory / "cancel.flag").write_text(reason, encoding="utf-8")
+                        if interrupted and time.monotonic() - interrupted[1] > self.config.cancel_grace_seconds:
+                            stop_monitors(self.job_directory, self.config.cancel_grace_seconds)
+                            terminate_owned(process.pid, identity)
+                            process.wait(timeout=20)
+                        time.sleep(0.1)
+                except BaseException:
+                    try:
+                        stop_monitors(self.job_directory, self.config.cancel_grace_seconds)
+                    finally:
+                        if process.poll() is None:
+                            terminate_owned(process.pid, identity)
+                            process.wait(timeout=20)
+                    raise
         if interrupted:
             stop_monitors(self.job_directory, self.config.cancel_grace_seconds)
             raise NativeError(interrupted[0], "Native job cancelled" if interrupted[0] == "CANCELLED" else "Native job timed out", {"native_directory": str(directory)})
@@ -186,19 +194,6 @@ class Executor:
         return result
 
 
-def publish_model(source: Path, destination: Path):
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    if destination.is_dir():
-        raise IsADirectoryError(f"Output path is a directory: {destination}")
-    temporary = destination.with_name(destination.name + f".{os.getpid()}.tmp")
-    try:
-        with temporary.open("wb") as target, source.open("rb") as stream:
-            shutil.copyfileobj(stream, target)
-            target.flush()
-            os.fsync(target.fileno())
-        # Atomic same-directory replace; overwrites a previous failed output.
-        os.replace(temporary, destination)
-    finally:
-        if temporary.exists():
-            temporary.unlink()
-    return digest(destination)
+def publish_model(source: Path, destination: Path, **options):
+    from .publication import publish_mesh
+    return publish_mesh(source, destination, **options)

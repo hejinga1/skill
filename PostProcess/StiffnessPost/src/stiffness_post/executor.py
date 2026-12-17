@@ -81,6 +81,11 @@ class ProcessRunner:
 
 
 def validate_numerical(value, parameters):
+    from .native.diagnostics import require_odb_validation
+    try:
+        require_odb_validation(value.get('odb_validation'))
+    except ValueError as exc:
+        raise ExecutionError('ODB_VALIDATION_FAILED', str(exc)) from exc
     summary = value.get('summary')
     history = value.get('history_data')
     required = ('stiffness', 'signed_stiffness', 'r_squared', 'fit_time_start', 'fit_time_end')
@@ -89,6 +94,11 @@ def validate_numerical(value, parameters):
         raise ExecutionError('NUMERICAL_VALIDATION_FAILED', 'Native numerical values are incomplete or non-finite')
     if any(not isinstance(row, (list, tuple)) or len(row)!=5 or any(type(number) not in (int, float) or not math.isfinite(number) for number in row[:4]) for row in history):
         raise ExecutionError('NUMERICAL_VALIDATION_FAILED', 'Native history values are incomplete or non-finite')
+    optional_peaks = ('cracking_limit_force_n', 'cracking_peak_time', 'cracking_peak_displacement_mm')
+    if any(summary.get(key) is not None and (type(summary[key]) not in (int, float) or not math.isfinite(summary[key])) for key in optional_peaks):
+        raise ExecutionError('NUMERICAL_VALIDATION_FAILED', 'Native peak values are incomplete or non-finite')
+    if not math.isfinite(summary.get('cutoff_frequency_hz', 0)) or not math.isfinite(summary.get('intercept', 0)):
+        raise ExecutionError('NUMERICAL_VALIDATION_FAILED', 'Native numerical values are incomplete or non-finite')
     if summary.get('fit_start_force_n') != parameters['fit_start_force_n'] or summary.get('fit_end_force_n') != parameters['fit_end_force_n']:
         raise ExecutionError('NUMERICAL_VALIDATION_FAILED', 'Native fit parameters differ from the confirmed plan')
 
@@ -127,10 +137,14 @@ class NativeExecutor:
         for path in ((numeric_path, result_path) if failure else (result_path, numeric_path)):
             try:
                 value = json.loads(path.read_text(encoding="utf-8-sig"))
-                if isinstance(value, dict) and value.get("job_id") == job_id and value.get("input_sha256") == source_sha and value.get("algorithm_sha256") == algorithm_sha and value.get("success") is True:
+                tagged = (isinstance(value, dict) and value.get("job_id") == job_id
+                          and value.get("input_sha256") == source_sha and value.get("algorithm_sha256") == algorithm_sha)
+                if tagged and value.get("success") is True:
                     if action == 'analysis':
                         validate_numerical(value, parameters)
                     receipts.append(value)
+                elif tagged and value.get('error_code') == 'ODB_VALIDATION_FAILED':
+                    invalid = ExecutionError('ODB_VALIDATION_FAILED', value.get('error', 'ODB solver validation failed'))
             except ExecutionError as exc:
                 invalid = exc
             except (OSError, ValueError, KeyError, TypeError):

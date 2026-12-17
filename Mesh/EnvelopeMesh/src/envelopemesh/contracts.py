@@ -41,7 +41,7 @@ TOOLS = [
          {"input_path": PATH, "output_path": field("string", "New HM output; parent must exist."),
           "mode": field("string", "Envelope target mode.", "components", enum=["components", "solids"]),
           "component_names": copy.deepcopy(TARGET_NAMES), "solid_ids": copy.deepcopy(TARGET_IDS),
-          "allow_partial": field("boolean", "Publish successful targets when other targets fail.", False),
+          "allow_partial": field("boolean", "Record per-target results without publishing a partial HM; return the previous trusted HM or input.", False),
           "parameters": field(["object", "null"], "Envelope meshing parameters, in model units.", None)},
          ("input_path", "output_path")),
     spec("run", "Submit the same explicitly confirmed plan. queued is not acceptance; read job_result.",

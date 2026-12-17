@@ -1,6 +1,7 @@
 """Persistent task state; approval is local-operator-only, never an MCP tool."""
 from contextlib import contextmanager
 import json
+import os
 from pathlib import Path
 import sqlite3
 import time
@@ -89,6 +90,37 @@ class Store:
         return self.operation(operation_id)
 
     def claim(self):
+        # Serialize the complete safety check + queued -> running transition across
+        # processes. The DB transaction alone still allows a second worker to read
+        # a running row after this worker has committed but before it exits.
+        lock_path = self.root / ".worker.lock"
+        lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                try:
+                    msvcrt.locking(lock_fd, msvcrt.LK_NBLCK, 1)
+                except OSError:
+                    # Another worker holds the lock; this worker has nothing to
+                    # claim without violating the serial-consumption contract.
+                    return None
+            else:
+                import fcntl
+                try:
+                    fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return None
+            try:
+                return self._claim_locked()
+            finally:
+                if os.name == "nt":
+                    msvcrt.locking(lock_fd, msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        finally:
+            os.close(lock_fd)
+
+    def _claim_locked(self):
         with self.db() as db:
             require(not db.execute("SELECT blocked FROM safety WHERE id=1").fetchone()[0], "native-cleanup-unconfirmed-operator-required", 409)
             require(not db.execute("SELECT 1 FROM operation WHERE state='running'").fetchone(), "previous-operation-unresolved", 409)

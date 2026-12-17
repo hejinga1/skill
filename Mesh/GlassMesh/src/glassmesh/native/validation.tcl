@@ -98,13 +98,16 @@ proc ::GlassMeshBridge::record {type id} {
         default {return 1}
     }
 }
-proc ::GlassMeshBridge::snapshot {} {
+proc ::GlassMeshBridge::snapshot {{excluded {}}} {
     set records {}
     set types {comps solids surfs lines points elems nodes}
     foreach type [hm_getexistingentitytypes] {lappend types [canonical $type]}
     foreach type [lsort -unique $types] {
         set items {}
-        foreach id [ids $type] {dict set items $id [record $type $id]}
+        foreach id [ids $type] {
+            if {[dict exists $excluded $type $id]} {continue}
+            dict set items $id [record $type $id]
+        }
         dict set records $type $items
     }
     return $records
@@ -134,6 +137,51 @@ proc ::GlassMeshBridge::expectedSetNames {} {
         foreach kind {F B E} {lappend names TP-LENS_${corner}${kind}-MOS}
     }
     return $names
+}
+proc ::GlassMeshBridge::reservedEntities {target material} {
+    set reserved [dict create comps {} sets {}]
+    foreach name [list tempcomp TP-LENS-M-$material] {
+        *createmark comps 1 "by name only" $name
+        foreach id [hm_getmark comps 1] {
+            if {$id == $target} {continue}
+            dict set reserved comps $id 1
+        }
+    }
+    foreach id [ids sets] {
+        if {[hm_getvalue sets id=$id dataname=name] in [expectedSetNames]} {
+            dict set reserved sets $id 1
+        }
+    }
+    foreach type {solids surfs lines points elems nodes} {
+        dict set reserved $type {}
+        foreach id [dict keys [dict get $reserved comps]] {
+            foreach child [componentIds $type $id] {dict set reserved $type $child 1}
+        }
+    }
+    foreach eid [dict keys [dict get $reserved elems]] {
+        foreach node [hm_getvalue elems id=$eid dataname=nodes] {dict set reserved nodes $node 1}
+    }
+    set protectedNodes {}
+    foreach eid [ids elems] {
+        if {[dict exists $reserved elems $eid]} {continue}
+        foreach node [hm_getvalue elems id=$eid dataname=nodes] {dict set protectedNodes $node 1}
+    }
+    foreach type {solids surfs lines points} {
+        foreach id [ids $type] {
+            if {[dict exists $reserved $type $id]} {continue}
+            set references [refs $type $id]
+            if {[dict exists $references nodes]} {
+                foreach node [dict get $references nodes] {dict set protectedNodes $node 1}
+            }
+        }
+    }
+    dict for {node value} [dict get $reserved nodes] {
+        if {[dict exists $protectedNodes $node]} {dict unset reserved nodes $node}
+    }
+    return $reserved
+}
+proc ::GlassMeshBridge::preservationSnapshot {target material} {
+    return [snapshot [reservedEntities $target ${material}]]
 }
 proc ::GlassMeshBridge::checkSets {coat solid} {
     set allowed [componentIds elems $coat]

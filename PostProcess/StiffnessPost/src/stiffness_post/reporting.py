@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 import psutil
 from .executor import REPORTS, ProcessRunner, ExecutionError, digest
 from .util import atomic_json, process_identity, terminate_owned
+from .native.diagnostics import require_odb_validation
 
 
 def recover_office(directory):
@@ -65,12 +66,13 @@ class SubprocessProxy:
                 raise ReportAbort('PROCESS_CLEANUP_FAILED',str(exc)) from exc
 
 
-def generate_report(items, output, config, cancelled=lambda: False):
+def generate_report(items, output, config, cancelled=lambda: False, *, task_directory=None):
     successful = [item for item in items if item.get('success')]
     try:
         if not successful:
             raise ValueError('No successful numerical result for the report')
         for item in successful:
+            require_odb_validation(item.get('result',{}).get('odb_validation'))
             for key in ('animation_file','reverse_animation_file'):
                 value = item['result']['summary'].get(key)
                 if not value or not Path(value).is_file() or not Path(value).stat().st_size:
@@ -83,8 +85,14 @@ def generate_report(items, output, config, cancelled=lambda: False):
         target = output/'三杆弯仿真报告.pptx'
         if target.exists():
             raise ValueError('Report output already exists; choose a new output directory')
+        if task_directory is None:
+            raise ValueError('A registered private task directory is required for report process journals')
+        task_directory = Path(task_directory).resolve()
+        if (not task_directory.is_dir() or output.resolve().is_relative_to(task_directory)
+                or task_directory.is_relative_to(output.resolve())):
+            raise ValueError('Report process journals must be in the separate private task workspace')
         from .reports import ppt_report as legacy
-        proxy = SubprocessProxy(config,output/'report_diagnostics',cancelled)
+        proxy = SubprocessProxy(config,task_directory/'report_diagnostics',cancelled)
         original_subprocess, original_paths = legacy.subprocess, legacy._runtime_paths
         def runtime_paths():
             if config.report_backend != 'node':

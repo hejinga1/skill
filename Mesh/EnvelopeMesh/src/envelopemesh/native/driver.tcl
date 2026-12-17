@@ -34,7 +34,14 @@ proc ::EnvelopeBridge::ensureCore {} {
 }
 proc ::EnvelopeBridge::applyParams {params} {
     set values [dict create {*}$params]
-    foreach {key variable} {mesh_size meshSize mesh_min_size meshMinSize jacobian jacobian min_layers minLayers} {
+    set ::Envelope::meshSize 0.5
+    set ::Envelope::meshMinSize 0.025
+    set ::Envelope::jacobian 0.7
+    set ::Envelope::minLayers 2
+    set ::Envelope::orientation auto
+    set ::Envelope::angle 0.0
+    set ::Envelope::adaptOblique 1
+    foreach {key variable} {mesh_size meshSize mesh_min_size meshMinSize jacobian jacobian min_layers minLayers orientation orientation angle angle adapt_oblique adaptOblique} {
         if {[dict exists $values $key]} {set ::Envelope::$variable [dict get $values $key]}
     }
     return $values
@@ -166,17 +173,36 @@ proc ::EnvelopeBridge::run {output componentsText params baseline progressPath m
         set before [componentIds elems $cid]
         set beforeState [dict create elems [ids elems] nodes [ids nodes] solids [ids solids] comps [ids comps]]
         set code [catch {
-            if {![::Envelope::MakeBlockMesh $bbox $name]} {error "envelope block mesh failed for $kind $name"}
-            set after [componentIds elems $cid]
-            set mine [lsort -integer [listDiff $after $before]]
-            if {![llength $mine]} {error "envelope produced no elements for $kind $name"}
-            set dx [expr {[lindex $bbox 3]-[lindex $bbox 0]}]
-            set dy [expr {[lindex $bbox 4]-[lindex $bbox 1]}]
-            set dz [expr {[lindex $bbox 5]-[lindex $bbox 2]}]
-            set slab [lindex [::Envelope::CalcMeshSizes $dx $dy $dz] 3]
+            if {[::Envelope::UseOriented]} {
+                if {$kind eq "solid"} {
+                    set spec [::Envelope::SourceSpec solids [dict get $target target_id]]
+                } else {
+                    set spec [::Envelope::SourceSpec comps $cid]
+                }
+                set report [::Envelope::BuildOriented $spec]
+                set recorded [lsort -integer [dict get $report elements]]
+                set after [componentIds elems $cid]
+                set mine [lsort -integer [listDiff $after $before]]
+                if {$recorded ne $mine} {error "oriented envelope elements differ from target component contents for $kind $name"}
+                set morient [dict create kind $kind component $name component_id $cid \
+                    target_id [dict get $target target_id] bbox [dict get $report globalBounds] path oriented \
+                    bounds [dict create angle [dict get $spec angle] origin [dict get $spec origin] \
+                        dims [dict get $spec dims] divisions [dict get $report divisions] thin_axis [dict get $report bounds thinAxis]] \
+                    elements $mine]
+            } else {
+                if {![::Envelope::MakeBlockMesh $bbox $name]} {error "envelope block mesh failed for $kind $name"}
+                set after [componentIds elems $cid]
+                set mine [lsort -integer [listDiff $after $before]]
+                if {![llength $mine]} {error "envelope produced no elements for $kind $name"}
+                set dx [expr {[lindex $bbox 3]-[lindex $bbox 0]}]
+                set dy [expr {[lindex $bbox 4]-[lindex $bbox 1]}]
+                set dz [expr {[lindex $bbox 5]-[lindex $bbox 2]}]
+                set slab [lindex [::Envelope::CalcMeshSizes $dx $dy $dz] 3]
+                set morient [dict create kind $kind component $name component_id $cid \
+                    target_id [dict get $target target_id] bbox $bbox path axis slab_count $slab elements $mine]
+            }
             if {$kind eq "solid"} {set key "solid:[dict get $target target_id]"} else {set key "comp:$name"}
-            dict set records $key [dict create kind $kind component $name component_id $cid \
-                target_id [dict get $target target_id] bbox $bbox slab_count $slab elements $mine]
+            dict set records $key $morient
             dict lappend compSummary $name {*}$mine
             lappend allHex {*}$mine
             lappend targetResults [dict create target $key component $name status ok]
@@ -232,9 +258,15 @@ proc ::EnvelopeBridge::validate {componentsText params baseline modeText solidId
         }
         set cid [findComponent [dict get $record component]]
         if {$cid != [dict get $record component_id]} {error "target component id changed after reload"}
-        lassign [qualityBlock [dict get $record elements] [dict get $record bbox] $params] count ratio
+        if {[dict exists $record path] && [dict get $record path] eq "oriented"} {
+            lassign [orientedBlock [dict get $record elements] [dict get $record bounds] $params] count ratio
+            set angle [format %.6f [dict get $record bounds angle]]
+        } else {
+            lassign [qualityBlock [dict get $record elements] [dict get $record bbox] $params [dict get $record slab_count]] count ratio
+            set angle 0.000000
+        }
         lappend allHex {*}[dict get $record elements]
-        lappend rows "\{\"target\":[quote $key],\"component\":[quote [dict get $record component]],\"hex_elements\":$count,\"volume_ratio\":[format %.6f $ratio]\}"
+        lappend rows "\{\"target\":[quote $key],\"component\":[quote [dict get $record component]],\"hex_elements\":$count,\"volume_ratio\":[format %.6f $ratio],\"angle\":$angle\}"
     }
     foreach name [dict keys [dict get $expected components]] {
         set cid [findComponent $name]

@@ -7,8 +7,8 @@
 包内包含：
 
 - `CAEToolkit/`：统一 CLI、MCP、Skill 构建和扩展系统；
-- 七个项目源码；
-- `CAEToolkit/dist/skills/`：8 个独立 Skill ZIP；
+- 十二个项目源码；
+- `CAEToolkit/dist/skills/`：13 个独立 Skill ZIP；
 - `RELEASE_MANIFEST.json`：文件大小和 SHA-256；
 - 根目录交接与发布检查文档。
 
@@ -31,7 +31,7 @@ cae capabilities
 cae doctor
 ```
 
-`capabilities` 应列出 7 个可用项目。若仅安装部分项目，未安装项返回不可用属于预期。
+`capabilities` 应列出 12 个已登记项目。若仅安装部分项目，未安装项返回不可用属于预期。
 
 ## Skill 导入
 
@@ -55,7 +55,7 @@ python scripts/export_mcp.py --output dist/mcp.json
 
 ## 实机验收清单
 
-- [ ] Multica 成功保存 8 个 Skill。
+- [ ] Multica 成功保存 13 个 Skill。
 - [ ] 总控员工能根据任务选择项目 Skill。
 - [ ] 至少一个员工成功发现并调用统一 MCP。
 - [ ] `cae capabilities` 在目标机显示预期项目可用。

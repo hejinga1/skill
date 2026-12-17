@@ -2,6 +2,17 @@
 
 给现有 TeamX/Multica 数字员工增加**云桌面受控软件操作能力**。项目自包含 MCP 客户端、云桌面服务/Worker、人工审批 CLI、三杆弯 Python 后端及 Tcl/材料资源，支持复制目录迁移。由你自行添加到 TeamX，安装脚本不会修改 TeamX、员工或小队。
 
+## 安装形态与 wheel 边界
+
+**完整 serve / worker / 桥接必须使用源码 ZIP，并通过 `scripts/bootstrap.py` 启动。** 源码 ZIP 包含 `vendor/threebar-assistant`、Tcl 与材料资源；启动器会把它们加入导入路径。`pip install .` 构建的 wheel **只包含 `cloud_sim` Python 包，不包含 vendor ThreeBar 或 Tcl 资源**，因此 wheel 仅适用于已经安装 ThreeBar 0.3.9 的 MCP 客户端（`cloud_sim.client`）。不要把 wheel 当作完整云桌面后端安装包，也不要直接使用 wheel 的 `cloud-simulation` 控制台入口启动 serve/worker；完整后端统一使用：
+
+```powershell
+python scripts/bootstrap.py --config D:/CloudSimPrivate/cloud.toml serve
+python scripts/bootstrap.py --config D:/CloudSimPrivate/cloud.toml worker --execute-approved
+```
+
+现有 `cloud-simulation` / `cloud-simulation-mcp` 脚本入口保持不变，但只有配合独立 ThreeBar 安装时才具备完整依赖。
+
 ## 架构
 
 ```text
@@ -59,7 +70,7 @@ $py = '.\.venv\Scripts\python.exe'
 ## 交付范围
 
 - 新项目：`src/cloud_sim/`，8个 MCP 工具、HTTP协议、持久队列和人工审批。
-- 云端后端：`vendor/threebar-assistant/`（现有0.3.3，保留MIT许可和原说明），包括213份源码/测试/配置示例/Tcl/材料资源文件。
+- 云端后端：`vendor/threebar-assistant/`（已从 `CreateModel/ThreeBar` 0.3.9 同步，保留MIT许可和原说明），包含源码/测试/配置示例/Tcl/材料资源文件。
 - 软件不随包：Python解释器、HyperMesh、SimLab、Abaqus模板与许可证需目标机安装。
 - 不包含用户模型、TeamX凭据、云端 agent.key、运行数据库或机器专属配置。
 - 不自动接入力学工作台→TeamX派发桥；本项目解决数字员工调用云桌面工具，页面派发仍是单独集成。
@@ -70,4 +81,4 @@ $py = '.\.venv\Scripts\python.exe'
 python scripts/check.py
 ```
 
-测试使用合成文本和伪软件执行器，不启动 HyperMesh、不提交计算。桥接检查包含真实stdio MCP初始化与工具发现。原三杆弯后端的pytest回归未重跑：测试依赖下载出现SHA-256不匹配，未绕过校验；不将其旧文档中的历史111项结果当成本项目本轮结果。MCP协议发现及离线门禁/传输测试通过不代表真实云桌面许可证或建模成功。现有三杆弯后端文档明确真实HM/STEP端到端尚未验收；迁移后需用获准的模型单独验收。
+测试使用合成文本和伪软件执行器，不启动 HyperMesh、不提交计算。桥接检查包含真实 stdio MCP 初始化与工具发现。ThreeBar pytest 回归、MCP 协议发现及离线门禁/传输测试通过不代表真实云桌面许可证或建模成功。ThreeBar 0.3.9 文档明确真实 HM/STEP 端到端尚未验收；迁移后需用获准的模型单独验收。

@@ -92,21 +92,24 @@ def plan_digest(plan):
 
 
 class FPCMesh:
-    def plan(self, input_path, component_names, *, output_path, parameters=None):
+    def plan(self, input_path, component_names, *, output_path=None, parameters=None):
         from .executor import code_digest
         source = Path(input_path).expanduser().resolve(strict=True)
         if not source.is_file() or source.suffix.lower() != ".hm" or not source.stat().st_size:
             raise MeshError("input_path must be a nonempty .hm file")
         names = validate_profile_names(component_names)
-        dest = Path(output_path).expanduser().resolve()
+        if output_path is None:
+            raise MeshError("output_path is required")
+        requested = Path(output_path).expanduser()
+        dest = requested.resolve()
         if dest == source:
             raise MeshError("output_path must be different from input_path")
-        if dest.suffix.lower() != ".hm" or dest.exists() or dest.is_symlink():
+        if requested.is_symlink() or dest.suffix.lower() != ".hm" or dest.exists() or dest.is_symlink():
             raise MeshError("output_path must be a new .hm file; existing outputs are refused")
         if not dest.parent.is_dir():
             raise MeshError("output parent directory must exist")
         values = validate_parameters(parameters)
-        plan = {"input_path": str(source), "input_sha256": digest(source),
+        plan = {"input_path": str(source), "input_sha256": digest(source), "input_format": ".hm",
                 "output_path": str(dest), "component_names": names,
                 "parameters": values, "code_sha256": code_digest(),
                 "stages": ["clean", "hardpoints", "surface", "solids", "independent_reload"],

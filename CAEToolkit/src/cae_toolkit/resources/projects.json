@@ -22,6 +22,41 @@
       "command_env": "CAE_GLASSMESH_CMD",
       "description": "Single-block glass Hex8 meshing"
     },
+    "pingbigaimesh": {
+      "version": "0.1.0",
+      "package": "pingbigaimesh-bridge",
+      "command": "pingbigaimesh",
+      "command_env": "CAE_PINGBIGAIMESH_CMD",
+      "description": "Source-aligned shield mixed Hex8/Wedge6 and solder meshing from STP/STEP or HM, with staged recovery and atomic in-place HM delivery"
+    },
+    "envelopemesh": {
+      "version": "0.1.0",
+      "package": "envelopemesh-bridge",
+      "command": "envelopemesh",
+      "command_env": "CAE_ENVELOPEMESH_CMD",
+      "description": "Envelope Hex8 meshing with per-target partial results"
+    },
+    "screwmesh": {
+      "version": "0.1.0",
+      "package": "screwmesh-bridge",
+      "command": "screwmesh",
+      "command_env": "CAE_SCREWMESH_CMD",
+      "description": "Screw Hex8 meshing and optional structure Tet flow"
+    },
+    "pcbmesh": {
+      "version": "0.2.0",
+      "package": "pcbmesh-bridge",
+      "command": "pcbmesh",
+      "command_env": "CAE_PCBMESH_CMD",
+      "description": "PCB, chip and solder meshing with staged continuation"
+    },
+    "fpcmesh": {
+      "version": "0.1.0",
+      "package": "fpcmesh-bridge",
+      "command": "fpcmesh",
+      "command_env": "CAE_FPCMESH_CMD",
+      "description": "FPC thin-wall Hex8 meshing"
+    },
     "threebar": {
       "version": "0.3.9",
       "package": "threebar-assistant",
