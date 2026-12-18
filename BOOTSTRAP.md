@@ -152,8 +152,9 @@ HPC 可追加：
 
 ```powershell
 -HpcBridgeConfig <已有配置>
--ReplaceLegacyDirectHpc
 ```
+
+`-ReplaceLegacyDirectHpc` 已退役，传入会停止，不再删除旧私有 Skill 或移除旧 MCP。
 
 ## 7. TeamX 自动绑定
 
@@ -175,31 +176,34 @@ Agent ID 自动解析顺序：
 
 如果宿主没有注入身份，Agent 应通过 `multica agent list` 解析自己的唯一名称，并传入 `-AgentName`，不能要求用户手工绑定。
 
+安装前先确认目标身份和可读的员工私有 MCP 配置。接入使用员工私有 `cae-toolkit-<配置摘要>` 名称，不修改工作区共享 MCP，也不覆盖员工已有的其它服务；含脱敏配置时停止。Skill 内容与产物一致时复用，否则以 `rename` 策略隔离导入。只替换当前员工所选项目的工作区 Skill 引用，保留旧 Skill 记录与无关绑定；旧私有 Skill 内容冲突、禁用状态无法保留或平台未按预期替换时停止，不执行删除或先清空再绑定的兜底。注册后读回核验配置和绑定，具体 MCP 名称以回执为准。
+
 ## 8. Python 与离线模式
 
-bootstrap 自动选择 Python：
+bootstrap 的 Python 与构建策略：
 
-1. 当前 Python 已有 `mcp` 和 `psutil` 时直接复用。
-2. 否则创建独立 venv。
-3. 离线环境可使用：
-   - `-Wheelhouse <wheel-dir>`
-   - `-NoDeps`
-   - `-ReusePython`
+1. 默认由选定的 Python 创建 `<InstallRoot>/venv`，不再根据已安装 mcp/psutil 自动复用宿主环境。
+2. 仅显式 `-ReusePython -PythonPath <持久Python>` 才复用已有环境；调用者应确认这是可修改的环境，而非任务临时 venv。解释器、prefix、base_prefix、模块和项目命令都必须位于非临时目录；所选项目的模块和命令必须来自该 Python 环境，不能以源码 checkout 或 PATH 中另一环境的入口冒充安装。
+3. 缺少 `setuptools>=68` 等声明的构建依赖时，由 bootstrap 在目标 Python 中安装并复核，不要求用户手工 pip。
+4. `-Wheelhouse <wheel-dir>` 明确使用离线解析，缺包就停止，不回退网络。未提供 Wheelhouse 时使用配置的 pip 依赖源。
+5. `-NoDeps` 仅跳过项目运行依赖安装，不跳过构建依赖及最终验证；新环境缺少 MCP 等依赖时不能借此冒充加载成功。
 
 Agent 应自行探测当前环境，不需要用户选择这些参数。
 
-bootstrap 会先对 `<InstallRoot>/.tmp` 做实际写入检查，通过后同步 `TEMP`/`TMP`/`TMPDIR`、pip 缓存位置和 Python 的临时目录缓存。目录不可写时在安装前停止并报告具体路径，不修改系统权限。
+bootstrap 会先对 `<InstallRoot>/.tmp` 做实际写入检查，通过后同步当前进程的 `TEMP`/`TMP`/`TMPDIR`、pip 缓存位置和 Python 的临时目录缓存。可用 `-BuildRoot D:/CAE-build` 指定较短的构建暂存目录；该目录只放可清理的构建文件，不能包含 InstallRoot，也不能位于运行 venv 内。目录不可写时停止并报告，不修改系统权限。
+
+长路径问题应分别处理：源码可以来自任务目录，但运行环境必须装到持久目录，例如经确认的 `D:/CAE/mesh`；构建暂存另放短目录。禁止使用 `%TEMP%/multica-task-*/...` 作为 InstallRoot、MCP command 或复用 Python 的位置，也不能直接搬移已经生成的 venv。
 
 统一 CLI 和 MCP 优先查找自身 Python 的命令目录（Windows 为 `Scripts`，其它平台按 `sysconfig` 确定），不要求先激活虚拟环境。显式命令覆盖仍优先，未找到时回退到原有 `PATH`；执行项目时只给子进程补充命令目录，不修改系统全局 `PATH`。MCP 配置绑定目标 Python，不复制父进程的凭据或完整环境。
 
-bootstrap 使用目标 Python 的 `-I -m cae_toolkit.cli capabilities` 验证安装，避免依赖 `cae` 包装器所在位置或误用其它环境。
+bootstrap 使用目标 Python 的 `-I -m cae_toolkit.cli capabilities` 验证安装，并从安装目录启动全新 stdio MCP 进程，验证初始化、工具发现及每个所选项目的 `--help` 转发。网格项目额外运行只读 `runtime-info`。所有检查均不运行模型；`needs_configuration` 单独记录，不能升级为实机就绪。统一转发不接收交互 stdin，SSH 密码等只能在用户自己的认证工具中处理。
 
 ## 9. 输出位置
 
-默认安装根目录：
+默认安装根目录按目标员工和选择隔离（无 TeamX 注册时员工部分为 `local`）：
 
 ```text
-%LOCALAPPDATA%\CAEToolkit
+%LOCALAPPDATA%\CAEToolkit\deployments\<员工摘要或local>\<选择摘要>
 ```
 
 生成：
@@ -210,6 +214,10 @@ bootstrap 使用目标 Python 的 `-I -m cae_toolkit.cli capabilities` 验证安
 <InstallRoot>\mcp\cae-toolkit.json
 <InstallRoot>\bootstrap-receipt.json
 ```
+
+显式指定 InstallRoot 时仍检查持久性和部署归属。旧格式回执、不同员工/选择或无归属的已有 venv/MCP 文件不会被覆盖，应选择新的持久目录。`-WhatIf` 只输出计划，不创建目录、不克隆仓库或修改绑定。
+
+回执使用 schema_version=3，区分 `in_progress`、`failed`、`installed`、`registered`，记录阶段、部分注册状态、部署归属、真实解释器/模块路径和只读验证范围。通过预检并开始部署后的失败会写失败回执；预检失败不会覆盖已有回执，不能沿用旧成功声明。`native_execution_verified` 保持 false；`configuration_status=needs_configuration` 表示仍需确认软件路径。回执本身不是环境永久存活的证明，跨会话使用前仍需核对路径和启动情况。
 
 HPC 额外生成：
 
@@ -237,8 +245,8 @@ HPC 额外生成：
 - `projects` 只包含选定项目。
 - `cae capabilities` 中选定项目 `available=true`。
 - 未选定项目没有被安装。
-- TeamX 只绑定选定 Skill。
-- MCP 名称为 `cae-toolkit`。
+- TeamX 只新增或替换所选项目的绑定；原有无关绑定保留，不计作本次新加载。
+- MCP 是回执记录的员工私有 `cae-toolkit-<配置摘要>`；其它服务保持原样。
 - HPC 配置只在加载 `hpcbridge` 时生成。
 
 只加载 HPC 时，其它项目 `available=false` 是正常状态，不需要安装另外十一项。`available=true` 仅表示命令入口可发现，不代表 SSH/Slurm 已接通；HPC 连接应通过独立的只读接入验证，作业提交仍需本次明确确认。

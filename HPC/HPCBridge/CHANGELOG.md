@@ -18,7 +18,7 @@
 - 拒绝 Slurm `--wrap`，防止绕过脚本审阅和嵌套提交限制；cancel/delete 增加一次性预检 token。
 - MCP session 按本机 principal + 配置路径稳定生成，重启不再自动失效；环境检查增加远端 `python3` 依赖。
 - 一键安装/自安装脚本按安装根目录动态生成 state 路径；wheel/sdist 包含 TeamX Skill、PowerShell/BAT 安装器和 TeamX 加载脚本。
-- 新增 HPC 专用 Agent 自主加载入口：只安装 CAEToolkit + HPCBridge，只构建 hpcbridge Skill，支持非交互运行、Python 依赖自动复用、离线 wheelhouse、TeamX 自动绑定和旧直连模式迁移。
+- 新增 HPC 专用 Agent 自主加载入口：只安装 CAEToolkit + HPCBridge，只构建 hpcbridge Skill，支持非交互运行、显式 Python 复用、离线 wheelhouse、TeamX 员工私有绑定；旧直连模式不再自动删除或迁移。
 - 已完成 EHPC 站点真实 SSH/Slurm 提交冒烟（作业 11588 进入 RUNNING）；module 初始化、运行时库、license 容量和正式求解结果仍需后续验收。
 
 ## 0.2.0（首次接入引导，未发布）

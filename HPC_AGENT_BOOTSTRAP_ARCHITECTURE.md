@@ -15,7 +15,7 @@ powershell -File scripts/bootstrap.ps1 -Profile full -NonInteractive -Yes
 - 从 `projects.toml` 和 CAEToolkit Skill 清单解析项目依赖；
 - 只安装选定 Skill 对应的项目；
 - 只构建选定 Skill ZIP；
-- 注册一个 `cae-toolkit` MCP；
+- 在目标员工私有配置中注册 `cae-toolkit-<配置摘要>` MCP，保留既有服务，不覆盖共享 MCP；
 - 只绑定选定 Skill 到当前 Agent；
 - 生成 `bootstrap-receipt.json`。
 
@@ -217,7 +217,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File `
 powershell -NoProfile -ExecutionPolicy Bypass -File `
   <repo>\scripts\bootstrap_hpc.ps1 `
   -SourceRoot <repo> `
-  -InstallRoot "$env:LOCALAPPDATA\CAEToolkit\HPC" `
   -NonInteractive -Yes
 ```
 
@@ -230,21 +229,15 @@ powershell -File scripts\bootstrap_hpc.ps1 `
   -AgentId <current-agent-id>
 ```
 
-旧直连模式迁移：
-
-```powershell
--ReplaceLegacyDirectHpc
-```
-
-该开关只移除旧 agent-owned `hpcbridge` Skill 和旧直连 `hpcbridge` MCP 绑定，不删除 workspace MCP 服务，也不影响其它 Skill。
+旧直连模式不得通过删除私有 Skill 或清空绑定迁移。`-ReplaceLegacyDirectHpc` 已退役，传入即停止；冲突时保留旧记录并报告平台限制。
 
 ### 6.5 自动验证
 
 bootstrap 自动验证：
 
 - `cae capabilities` 中 `hpcbridge.available=true`
-- `cae run hpcbridge -- runtime-info` 可执行
-- HPCBridge 配置和 state 已生成
+- 全新 stdio MCP 进程可初始化、发现工具并转发所选项目的只读 `--help`
+- HPCBridge 配置已生成，state 路径已写入；SSH/Slurm 就绪另行核验
 - CAEToolkit MCP 配置包含 `HPCBRIDGE_CONFIG`
 - Skill ZIP 只包含 `hpcbridge`
 - TeamX Skill/MCP 绑定成功（如启用）
@@ -261,7 +254,7 @@ HPC/HPCBridge/scripts/agent_bootstrap_hpc.ps1
 HPC/HPCBridge/scripts/agent_bootstrap_hpc.py
 ```
 
-通用 PowerShell 入口负责 Windows 参数转发，Python 负责实际安装、配置生成、Skill 构建、MCP 导出和 TeamX 注册；HPC 专用脚本保留为兼容实现。
+通用 PowerShell 入口负责 Windows 参数转发，Python 负责实际安装、配置生成、Skill 构建、MCP 导出和 TeamX 注册；HPC 专用入口委托同一通用实现，避免保留不安全的旧注册分支。
 
 ### 7.2 Python 环境策略
 
@@ -273,12 +266,14 @@ bootstrap 按以下顺序选择 Python：
 
 环境策略：
 
-1. 当前 Python 已具备 `mcp` 和 `psutil` 时直接复用，避免联网。
-2. 否则创建独立 venv 并安装依赖。
+1. 默认在持久 InstallRoot 下创建独立 venv，不自动复用宿主 Python。
+2. 仅显式 `-ReusePython` 才复用；解释器、基础环境、模块和命令路径均须通过持久性检查。构建依赖由 bootstrap 在目标环境补齐并复核。
 3. 离线环境可使用：
    - `-Wheelhouse <wheel-dir>`
    - `-NoDeps`（依赖已满足时）
-   - `-ReusePython`（强制复用当前 Python）
+   - `-ReusePython`（显式复用已核对的持久环境）
+
+默认安装目录按员工与 Skill 选择隔离，位于 `%LOCALAPPDATA%/CAEToolkit/deployments/`。可显式指定经确认的持久短路径，如 `D:/CAE/mesh`；`-BuildRoot` 只控制构建暂存。Temp/tmp、multica-task-* 目录禁止承载运行环境；短目录不等于持久目录，不能以解决长路径为由绕过检查。
 
 ### 7.3 按选定 Skill 安装依赖
 
@@ -361,7 +356,7 @@ bootstrap 不覆盖该文件，只把它注入 MCP 环境变量。
   "mcpServers": {
     "cae-toolkit": {
       "command": "<venv-python>",
-      "args": ["-m", "cae_toolkit.mcp_server"],
+      "args": ["-I", "-m", "cae_toolkit.mcp_server"],
       "env": {
         "HPCBRIDGE_CONFIG": "<hpcbridge-config>"
       }
@@ -424,11 +419,15 @@ HPC/HPCBridge/SKILL.md
 bootstrap 使用 `multica` CLI 完成：
 
 ```text
-skill import --on-conflict overwrite
-workspace mcp add/update cae-toolkit
-agent skills add <agent-id> --skill-ids <skill-id>
-agent mcp add <agent-id> <mcp-server-id>
+agent get <agent-id>
+agent skills list <agent-id>
+skill get <existing-id> --with-content
+skill import --on-conflict rename
+agent skills set <agent-id> --skill-ids <所选新版本与保留的无关工作区绑定>
+agent update <agent-id> --mcp-config-stdin
 ```
+
+内容一致的现有 Skill 直接复用；需要更新时隔离导入，不改共享内容。所选项目存在不一致的员工私有 Skill、配置被脱敏、禁用状态无法保留或并发变更时停止。不得删除旧 Skill、清空全部绑定或覆盖共享 MCP。员工私有 MCP 使用配置摘要命名，仅追加新条目并保留其它条目；已有旧服务不自动移除。读回验证后才记录注册成功，回执列出实际使用的私有 MCP 名称。
 
 Agent ID 解析顺序：
 
@@ -442,7 +441,7 @@ Agent ID 解析顺序：
 
 ## 11. Bootstrap Receipt
 
-每次成功执行生成：
+通过持久性与部署归属预检后，记录本次执行状态，包括失败阶段：
 
 ```text
 <InstallRoot>\bootstrap-receipt.json
@@ -459,8 +458,10 @@ Agent ID 解析顺序：
 - Skill ZIP 路径
 - HPCBridge 配置路径（仅加载 hpcbridge 时）
 - MCP 配置路径
-- TeamX Skill/MCP/Agent ID
+- TeamX Skill ID、员工私有 MCP 名称与 Agent ID
 - 验证结果
+
+schema_version=3 区分 in_progress/failed/installed/registered；包含部署归属、真实解释器与模块位置、每个网格项目的 runtime-info、MCP 只读转发结果。needs_configuration 不等于执行就绪，native_execution_verified 保持 false。回执原子写入，不能把旧回执或安装阶段成功冒充当前绑定/运行成功。跨任务必须再次确认其路径存在，任务临时目录的历史回执不能用于持久部署。
 
 Receipt 是安装回执，不是 HPC 作业授权。
 
@@ -500,15 +501,15 @@ bootstrap 重复执行时：
 
 - 不重复创建 venv（除非环境缺失）。
 - 不覆盖已有私有配置（包括 HPCBridge 配置）。
-- Skill 使用 `overwrite` 更新同一 ID。
-- MCP 使用 `update` 更新同一服务。
-- Agent 绑定使用 `add`，不替换其它绑定。
-- 只有显式 `-ReplaceLegacyDirectHpc` 才移除旧直连 HPC 绑定。
+- 内容一致的已绑定 Skill 复用；其它版本隔离导入，旧 Skill 记录不删除。
+- 员工私有 MCP 同配置复用，不覆盖其它私有条目或共享服务。
+- 只调整所选项目的工作区 Skill 引用，保留无关绑定；不支持的私有冲突停止。
+- `-ReplaceLegacyDirectHpc` 被拒绝，不再移除旧直连绑定。
 - Receipt 每次更新，保留最新真实状态。
 
 ## 14. 当前验证状态
 
-当前通用入口已实现单 Skill、多 Skill 和全量模式；全量清单为 12 个已登记项目、13 个统一 Skill。以下既有测试数量保留为历史记录，待最终同步：
+当前通用入口支持单 Skill、多 Skill 和全量模式；全量清单为 12 个已登记项目、13 个统一 Skill。测试目录已移除；以下数量及实际安装情况仅为旧实现的历史记录，不构成当前持久部署实现或当前机器状态的验收证据：
 
 - 通用 bootstrap 单元测试：`7 passed`
 - 单 Skill 实际安装：`geom-clean`
@@ -517,7 +518,7 @@ bootstrap 重复执行时：
 - CAEToolkit：`23 passed`
 - HPC-only 独立安装：仅安装 CAEToolkit + HPCBridge，仅构建 `hpcbridge` Skill
 - TeamX Skill/MCP 自动绑定
-- 当前 HPC Agent 仅绑定 `hpcbridge` 包装 Skill 和 `cae-toolkit` MCP；该 HPC-only 环境未安装其它 CAE 项目
+- 当时 HPC Agent 仅绑定 `hpcbridge` 包装 Skill 和 `cae-toolkit` MCP；该历史 HPC-only 环境未安装其它 CAE 项目
 - wheel/sdist 包含 bootstrap 脚本和文档
 - `cae capabilities` 中 `hpcbridge.available=true`
 - `cae run hpcbridge -- runtime-info` 正常返回
@@ -548,7 +549,7 @@ bootstrap 重复执行时：
 
 ### 15.3 HPC-only 兼容（保留）
 
-`scripts/bootstrap_hpc.ps1` 与 `-Profile hpc` 继续只安装 CAEToolkit + HPCBridge、只构建并绑定 `hpcbridge`；旧直连模式迁移开关继续仅作用于 HPC 绑定。
+`scripts/bootstrap_hpc.ps1` 与 `-Profile hpc` 继续只安装 CAEToolkit + HPCBridge、只构建并绑定 `hpcbridge`；旧的删除式迁移开关已退役。
 
 ### 15.4 Geo_Clean 可选能力边界
 
@@ -575,8 +576,8 @@ HPC-only bootstrap 不应因为本文档提到 `geom-clean` 而安装或绑定�
 2. 克隆仓库指定 Tag/Commit。
 3. 单个 Skill 运行 `scripts/bootstrap.ps1 -Skill <id>`，多个运行 `-Skills <id1,id2>`，全量运行 `-Profile full`，并追加 `-NonInteractive -Yes`。
 4. HPC-only 请求可继续运行 `scripts/bootstrap_hpc.ps1 -NonInteractive -Yes`。
-5. 需要 TeamX 绑定时追加 `-RegisterTeamX`，由当前 Agent 身份自动解析；旧直连 HPC 模式迁移才追加 `-ReplaceLegacyDirectHpc`。
+5. 需要 TeamX 绑定时追加 `-RegisterTeamX`，先解析当前 Agent 身份；使用持久安装目录和员工私有 MCP，不删除或覆盖既有共享资源。
 6. 读取 `bootstrap-receipt.json`。
-7. 验证 `cae capabilities` 中选定项目可用，并运行对应的 `runtime-info`。
+7. 核对回执阶段、持久解释器、选定项目可用性与 MCP 转发；网格项目检查只读 `runtime-info`，其它项目依其实际 CLI 支持检查。不得把 needs_configuration 当成执行就绪。
 8. 向用户汇报加载的 Skill、项目、MCP 和验证结果。
 9. 不自动提交任何 HPC 作业。

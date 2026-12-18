@@ -143,5 +143,7 @@ def run_project(project_id: str, arguments: list[str], registry: dict | None = N
     env["PATH"] = scripts + (os.pathsep + parent_path if parent_path else "")
     env["CAE_TOOLKIT_HOME"] = str(runtime_root())
     env["CAE_TOOLKIT_DATA_DIR"] = str(data_dir())
-    completed = subprocess.run(command, text=True, capture_output=True, env=env, check=False)
+    env["PYTHONIOENCODING"] = "utf-8"
+    completed = subprocess.run(command, text=True, encoding="utf-8", errors="replace",
+                               capture_output=True, env=env, stdin=subprocess.DEVNULL, check=False)
     return CommandResult(command, completed.returncode, completed.stdout, completed.stderr)

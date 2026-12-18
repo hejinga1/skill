@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 
 
@@ -27,9 +28,9 @@ def create_server():
         raise ValueError(f"Unknown project: {project_id}")
 
     @server.tool()
-    def cae_invoke(project_id: str, arguments: list[str] | None = None) -> str:
+    async def cae_invoke(project_id: str, arguments: list[str] | None = None) -> str:
         """Invoke an installed project CLI with an explicit argument list; no shell is used."""
-        result = run_project(project_id, arguments or [])
+        result = await asyncio.to_thread(run_project, project_id, arguments or [])
         return json.dumps({"command": result.command, "returncode": result.returncode,
                            "stdout": result.stdout, "stderr": result.stderr}, ensure_ascii=False)
 

@@ -14,7 +14,7 @@
 powershell -File scripts/bootstrap_hpc.ps1 -NonInteractive -Yes
 ```
 
-该入口只安装 CAEToolkit + HPCBridge，只构建 `hpcbridge` Skill，不安装其它 CAE 项目。需要 TeamX 自动绑定时追加 `-RegisterTeamX`；旧直连模式迁移追加 `-ReplaceLegacyDirectHpc`。详细 Agent 操作规则见仓库根 `BOOTSTRAP_HPC.md`。
+该入口只安装 CAEToolkit + HPCBridge，只构建 `hpcbridge` Skill，不安装其它 CAE 项目。需要 TeamX 自动绑定时追加 `-RegisterTeamX`，使用持久隔离环境和员工私有 MCP；不覆盖共享服务。旧直连模式不得删除私有 Skill 或清空绑定，已退役的 `-ReplaceLegacyDirectHpc` 会停止。详细 Agent 操作规则见仓库根 `BOOTSTRAP_HPC.md`。
 
 ## 首次接入（用户只需知道登录地址和账号）
 

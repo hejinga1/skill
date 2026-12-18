@@ -21,7 +21,6 @@ git -C <workspace>\.tools\CAE-Agent-Toolkit checkout <tag-or-commit>
 powershell -NoProfile -ExecutionPolicy Bypass -File `
   <repo>\scripts\bootstrap_hpc.ps1 `
   -SourceRoot <repo> `
-  -InstallRoot "$env:LOCALAPPDATA\CAEToolkit\HPC" `
   -NonInteractive -Yes
 ```
 
@@ -36,9 +35,9 @@ bootstrap 只安装：
 
 Python 环境按以下逻辑自动选择：
 
-1. 当前 Python 已具备 `mcp` 和 `psutil` 时直接复用，避免联网。
-2. 否则创建独立 venv 并安装依赖。
-3. 离线环境可追加 `-Wheelhouse <wheel-dir>`；依赖已满足时可追加 `-NoDeps`。
+1. 默认在按员工与选择隔离的持久 InstallRoot 下创建独立 venv；只有显式 `-ReusePython` 才复用经过持久性检查的 Python。
+2. bootstrap 补齐声明的构建依赖；离线时使用 `-Wheelhouse <wheel-dir>`，缺包即停止，不回退网络。
+3. 依赖已满足时可使用 `-NoDeps`，但不跳过构建依赖和验证。长路径问题使用 `-BuildRoot` 指定短构建暂存目录，InstallRoot/运行 Python 不得位于 Temp、multica-task-* 等任务目录。
 
 Agent 不应要求用户选择这些参数；自行探测当前环境后传入即可。
 
@@ -50,13 +49,7 @@ Agent 不应要求用户选择这些参数；自行探测当前环境后传入�
 -RegisterTeamX
 ```
 
-如果当前 Agent 仍在旧的“直连 HPCBridge Skill/MCP”模式，可追加：
-
-```powershell
--ReplaceLegacyDirectHpc
-```
-
-该开关只移除旧 agent-owned `hpcbridge` Skill 和旧直连 `hpcbridge` MCP 绑定，不删除 workspace MCP 服务，也不影响其它 Skill。
+使用员工私有 `cae-toolkit-<配置摘要>` MCP，保留既有服务，不更新共享 MCP。`-ReplaceLegacyDirectHpc` 已退役，传入会停止；旧私有 Skill 冲突应报告并保留，不通过删除或清空绑定迁移。旧 Python 入口现在委托同一通用实现，需要完整仓库，不再维护独立的破坏性注册逻辑。
 
 Agent ID 按以下顺序自动解析：
 
@@ -73,8 +66,8 @@ Agent ID 按以下顺序自动解析：
 bootstrap 自动验证：
 
 - `cae capabilities` 中 `hpcbridge.available=true`
-- `cae run hpcbridge -- runtime-info` 可执行
-- HPCBridge 配置和 state 已生成
+- 全新 stdio MCP 能初始化、发现工具并转发 HPCBridge 的只读 `--help`
+- HPCBridge 配置已生成，state 路径已写入配置
 - CAEToolkit MCP 配置包含 `HPCBRIDGE_CONFIG`
 - Skill ZIP 只包含 `hpcbridge`
 
@@ -83,8 +76,10 @@ bootstrap 自动验证：
 Agent 读取：
 
 ```text
-%LOCALAPPDATA%\CAEToolkit\HPC\bootstrap-receipt.json
+<InstallRoot>\bootstrap-receipt.json
 ```
+
+InstallRoot 以引导输出为准，默认位于 `%LOCALAPPDATA%/CAEToolkit/deployments/`。检查 schema_version=3 的 status/phase、持久解释器位置和实际绑定核验；安装回执不证明 SSH/Slurm 或求解器已就绪，接入仍需独立验证。
 
 向用户简要汇报：
 

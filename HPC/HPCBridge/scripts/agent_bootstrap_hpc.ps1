@@ -4,6 +4,7 @@ param(
     [string]$Ref = "",
     [string]$SourceRoot = "",
     [string]$InstallRoot = "",
+    [string]$BuildRoot = "",
     [string]$HpcBridgeConfig = "",
     [string]$PythonPath = "",
     [string]$AgentId = "",
@@ -20,47 +21,19 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$ScriptRoot = $PSScriptRoot
-if ([string]::IsNullOrWhiteSpace($SourceRoot)) {
-    $SourceRoot = [IO.Path]::GetFullPath((Join-Path $ScriptRoot "..\..\.."))
+$Target = Join-Path (Split-Path -Parent $PSScriptRoot) "bootstrap_hpc.ps1"
+if (-not (Test-Path -LiteralPath $Target)) {
+    throw "The complete monorepo is required; use its scripts/bootstrap_hpc.ps1 -Skill hpcbridge"
 }
-if ([string]::IsNullOrWhiteSpace($InstallRoot)) {
-    $InstallRoot = Join-Path $env:LOCALAPPDATA "CAEToolkit\HPC"
+$Arguments = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $Target)
+foreach ($Name in @("RepoUrl", "Ref", "SourceRoot", "InstallRoot", "BuildRoot", "HpcBridgeConfig",
+                     "PythonPath", "AgentId", "AgentName", "Multica", "Wheelhouse")) {
+    $Value = Get-Variable -Name $Name -ValueOnly
+    if ($Value) { $Arguments += @("-" + $Name, $Value) }
 }
-if ([string]::IsNullOrWhiteSpace($PythonPath)) {
-    $PyLauncher = Get-Command py -ErrorAction SilentlyContinue
-    if ($PyLauncher) {
-        $PythonPath = (& $PyLauncher.Source -3 -c "import sys; print(sys.executable)").Trim()
-    }
-    elseif (Get-Command python -ErrorAction SilentlyContinue) {
-        $PythonPath = (Get-Command python).Source
-    }
+foreach ($Name in @("ReusePython", "NoDeps", "RegisterTeamX", "ReplaceLegacyDirectHpc",
+                     "NonInteractive", "Yes", "WhatIf")) {
+    if ((Get-Variable -Name $Name -ValueOnly)) { $Arguments += "-" + $Name }
 }
-if ([string]::IsNullOrWhiteSpace($Multica)) {
-    $DefaultMultica = Join-Path $env:USERPROFILE ".teamx\runtime\bin\multica.exe"
-    if (Test-Path -LiteralPath $DefaultMultica) { $Multica = $DefaultMultica }
-}
-
-$Arguments = @(
-    "-I", (Join-Path $ScriptRoot "agent_bootstrap_hpc.py"),
-    "--source-root", $SourceRoot,
-    "--install-root", $InstallRoot,
-    "--python", $PythonPath
-)
-if ($RepoUrl) { $Arguments += @("--repo-url", $RepoUrl) }
-if ($Ref) { $Arguments += @("--ref", $Ref) }
-if ($HpcBridgeConfig) { $Arguments += @("--hpcbridge-config", $HpcBridgeConfig) }
-if ($AgentId) { $Arguments += @("--agent-id", $AgentId) }
-if ($AgentName) { $Arguments += @("--agent-name", $AgentName) }
-if ($Multica) { $Arguments += @("--multica", $Multica) }
-if ($Wheelhouse) { $Arguments += @("--wheelhouse", $Wheelhouse) }
-if ($ReusePython) { $Arguments += "--reuse-python" }
-if ($NoDeps) { $Arguments += "--no-deps" }
-if ($RegisterTeamX) { $Arguments += "--register-teamx" }
-if ($ReplaceLegacyDirectHpc) { $Arguments += "--replace-legacy-direct-hpc" }
-if ($NonInteractive) { $Arguments += "--non-interactive" }
-if ($Yes) { $Arguments += "--yes" }
-if ($WhatIf) { $Arguments += "--what-if" }
-
-& $PythonPath @Arguments
+& powershell.exe @Arguments
 exit $LASTEXITCODE

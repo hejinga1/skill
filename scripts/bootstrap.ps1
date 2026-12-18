@@ -4,6 +4,7 @@ param(
     [string]$Ref = "",
     [string]$SourceRoot = "",
     [string]$InstallRoot = "",
+    [string]$BuildRoot = "",
     [string]$PythonPath = "",
     [string]$Wheelhouse = "",
     [string[]]$Skill = @(),
@@ -28,7 +29,6 @@ $RepoRoot = Split-Path -Parent $PSScriptRoot
 if ($RepoUrl -and $SourceRoot) { throw "-SourceRoot and -RepoUrl are mutually exclusive" }
 if ($Ref -and -not $RepoUrl) { throw "-Ref requires -RepoUrl; use a pre-checked-out directory for -SourceRoot" }
 if (-not $RepoUrl -and [string]::IsNullOrWhiteSpace($SourceRoot)) { $SourceRoot = $RepoRoot }
-if ([string]::IsNullOrWhiteSpace($InstallRoot)) { $InstallRoot = Join-Path $env:LOCALAPPDATA "CAEToolkit" }
 if ([string]::IsNullOrWhiteSpace($PythonPath)) {
     $PyLauncher = Get-Command py -ErrorAction SilentlyContinue
     if ($PyLauncher) { $PythonPath = (& $PyLauncher.Source -3 -c "import sys; print(sys.executable)").Trim() }
@@ -40,7 +40,9 @@ if ([string]::IsNullOrWhiteSpace($Multica)) {
 }
 
 $Arguments = @("-I", (Join-Path $PSScriptRoot "bootstrap.py"),
-    "--install-root", $InstallRoot, "--python", $PythonPath)
+    "--python", $PythonPath)
+if ($InstallRoot) { $Arguments += @("--install-root", $InstallRoot) }
+if ($BuildRoot) { $Arguments += @("--build-root", $BuildRoot) }
 if ($SourceRoot) { $Arguments += @("--source-root", $SourceRoot) }
 if ($RepoUrl) { $Arguments += @("--repo-url", $RepoUrl) }
 if ($Ref) { $Arguments += @("--ref", $Ref) }

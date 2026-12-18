@@ -4,6 +4,7 @@ param(
     [string]$Ref = "",
     [string]$SourceRoot = "",
     [string]$InstallRoot = "",
+    [string]$BuildRoot = "",
     [string]$HpcBridgeConfig = "",
     [string]$PythonPath = "",
     [string]$AgentId = "",
@@ -26,6 +27,7 @@ if ($RepoUrl) { $Arguments += @("-RepoUrl", $RepoUrl) }
 if ($Ref) { $Arguments += @("-Ref", $Ref) }
 if ($SourceRoot) { $Arguments += @("-SourceRoot", $SourceRoot) }
 if ($InstallRoot) { $Arguments += @("-InstallRoot", $InstallRoot) }
+if ($BuildRoot) { $Arguments += @("-BuildRoot", $BuildRoot) }
 if ($HpcBridgeConfig) { $Arguments += @("-HpcBridgeConfig", $HpcBridgeConfig) }
 if ($PythonPath) { $Arguments += @("-PythonPath", $PythonPath) }
 if ($AgentId) { $Arguments += @("-AgentId", $AgentId) }
