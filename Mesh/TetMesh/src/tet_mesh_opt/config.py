@@ -5,6 +5,7 @@ import tomllib
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from .util import short_path
+from .software_discovery import auto_path, discover_hypermesh, discover_simlab
 
 
 class ConfigurationError(ValueError):
@@ -53,11 +54,17 @@ class Config:
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                 raise ConfigurationError("INVALID_CONFIGURATION", f"execution.{name} 必须为正整数")
             return value
+        hypermesh = os.environ.get("TET_MESH_OPT_HYPERMESH_PATH") or software.get("hypermesh_path", "")
+        simlab = os.environ.get("TET_MESH_OPT_SIMLAB_PATH") or software.get("simlab_path", "")
+        if not hypermesh:
+            hypermesh = auto_path(discover_hypermesh())
+        if not simlab:
+            simlab = auto_path(discover_simlab())
         return cls(str(base), str(path),
             resolve_path(os.environ.get("TET_MESH_OPT_RUNTIME") or storage.get("runtime_directory") or str(base / ".runtime"), path.parent),
             resolve_path(os.environ.get("TET_MESH_OPT_OUTPUTS") or storage.get("output_directory") or str(base / "outputs"), path.parent),
-            resolve_path(os.environ.get("TET_MESH_OPT_HYPERMESH_PATH") or software.get("hypermesh_path", ""), path.parent),
-            resolve_path(os.environ.get("TET_MESH_OPT_SIMLAB_PATH") or software.get("simlab_path", ""), path.parent),
+            resolve_path(hypermesh, path.parent),
+            resolve_path(simlab, path.parent),
             **{name: setting(name, default) for name, default in (
                 ("timeout_seconds", 18000), ("simlab_timeout_seconds", 3600),
                 ("lock_timeout_seconds", 18000), ("cancel_grace_seconds", 110))})

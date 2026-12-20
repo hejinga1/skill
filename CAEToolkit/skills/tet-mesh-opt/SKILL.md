@@ -37,6 +37,8 @@ description: 使用无 GUI HyperMesh/SimLab 按脚本默认参数生成并自动
 
 ## 前置检查
 
+`runtime-info` 会只读探测本机 HyperMesh/SimLab，并在 `software_discovery` 中返回候选路径、版本和来源。显式配置优先；只有一个候选时自动采用，多个候选时必须让用户确认，不得擅自选择版本或安装软件。
+
 1. `cae capabilities` 中 `tet-mesh-opt` 可用。
 2. 首次使用或迁移设备后运行 `cae run tet-mesh-opt -- runtime-info`，配置真实 SimLab `.bat/.exe` 和 hmbatch 路径；原生 runtime 工作目录必须为 ASCII 路径，或具有可用的 Windows 8.3 短路径别名。
 3. 路径优先级：单次参数 > 环境变量 > `config.toml`；不得保留开发机默认路径。

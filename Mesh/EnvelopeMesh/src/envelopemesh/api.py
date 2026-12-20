@@ -15,6 +15,7 @@ from .delivery import apply_delivery_contract, cleanup_job, finish_terminal_job,
 from .executor import NativeError, code_digest, recover_native
 from .store import Store, TERMINAL, startup_expired
 from .util import atomic_json, file_lock, hidden_process, process_identity
+from .software_discovery import discover_hypermesh, software_report
 
 
 class API:
@@ -88,8 +89,10 @@ class API:
     def runtime_info(self):
         path = self.config.hypermesh_path
         exists = bool(path and Path(path).is_file())
+        candidates = discover_hypermesh()
         return {"success": True, "status": "ready" if exists and os.name == "nt" else "needs_configuration",
                 "configuration": self.config.dump(), "hypermesh": {"configured": bool(path), "file_exists": exists},
+                "software_discovery": {"hypermesh": software_report(path, candidates, "hypermesh")},
                 "warnings": [] if exists else ["Configure HyperMesh hmbatch.exe before inspection/execution."],
                 "native_platform": "windows", "units": "model_units", "code_sha256": code_digest(),
                 "availability_scope": "configuration/file existence only; not native acceptance",

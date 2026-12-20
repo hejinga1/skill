@@ -16,6 +16,7 @@ from .delivery import apply_delivery_contract, cleanup_job, finish_terminal_job,
 from .executor import NativeError, code_digest, recover_native
 from .store import Store, TERMINAL, startup_expired
 from .util import atomic_json, file_lock, hidden_process, process_identity
+from .software_discovery import discover_hypermesh, discover_simlab, software_report
 
 
 class API:
@@ -107,6 +108,8 @@ class API:
         path = self.config.hypermesh_path
         exists = bool(path and Path(path).is_file())
         simlab = self.config.simlab_path
+        hypermesh_candidates = discover_hypermesh()
+        simlab_candidates = discover_simlab()
         scripts = {"meshopt_script": self.config.meshopt_script,
                    "inpclean_script": self.config.inpclean_script}
         return {"success": True, "status": "ready" if exists and os.name == "nt" else "needs_configuration",
@@ -114,6 +117,8 @@ class API:
                 "simlab": {"configured": bool(simlab), "file_exists": bool(simlab and Path(simlab).is_file()),
                            "scripts": {key: {"configured": bool(value), "file_exists": bool(value and Path(value).is_file())}
                                        for key, value in scripts.items()}},
+                "software_discovery": {"hypermesh": software_report(path, hypermesh_candidates, "hypermesh"),
+                                       "simlab": software_report(simlab, simlab_candidates, "simlab")},
                 "warnings": [] if exists else ["Configure HyperMesh hmbatch.exe before inspection/execution."],
                 "native_platform": "windows", "units": "model_units", "code_sha256": code_digest(),
                 "availability_scope": "configuration/file existence only; not native acceptance",

@@ -286,21 +286,6 @@ proc ::Batch::LoadWizard {} {
     ::Batch::Log INFO "向导加载完成"
 
     ::Batch::ResolveTemplatePath
-
-    # 材料库路径：mat_pro.tcl 被 EnsureMaterialModuleLoaded source 时会按脚本目录推导默认值，
-    # 这里只做覆盖 + 校验，不提前创建命名空间。
-    set mapCsv [::Batch::Get material_mapping_csv ""]
-    if {$mapCsv ne "" && [file exists $mapCsv]} {
-        if {[catch {set ::matManager::materialdictepath $mapCsv} err]} {
-            ::Batch::Log WARN "设定材料映射表路径失败：$err"
-        }
-    }
-    set libDir [::Batch::Get material_library_dir ""]
-    if {$libDir ne "" && [file isdirectory $libDir]} {
-        if {[catch {set ::matManager::materialepath $libDir} err]} {
-            ::Batch::Log WARN "设定材料库路径失败：$err"
-        }
-    }
 }
 
 # ============================================================================
@@ -462,6 +447,22 @@ proc ::Batch::EnsureModules {} {
     }
 }
 
+proc ::Batch::ApplyMaterialPaths {} {
+    # mat_pro.tcl source 时会按脚本目录推导默认值；模块加载后再覆盖用户路径。
+    set mapCsv [::Batch::Get material_mapping_csv ""]
+    if {$mapCsv ne "" && [file exists $mapCsv]} {
+        if {[catch {set ::matManager::materialdictepath $mapCsv} err]} {
+            ::Batch::Log WARN "设定材料映射表路径失败：$err"
+        }
+    }
+    set libDir [::Batch::Get material_library_dir ""]
+    if {$libDir ne "" && [file isdirectory $libDir]} {
+        if {[catch {set ::matManager::materialepath $libDir} err]} {
+            ::Batch::Log WARN "设定材料库路径失败：$err"
+        }
+    }
+}
+
 # 导出的失败信息被向导内部 catch 吃掉堆栈（只剩一句 "bad window path name ..."），
 # 这里包一层把 errorinfo 落到日志。必须在 3bar.tcl 加载后才能装。
 # 注意用 interp alias 而不是 rename：rename 会把过程改到 ::Batch 命名空间，
@@ -488,6 +489,9 @@ proc ::Batch::InstrumentExport {} {
 }
 
 proc ::Batch::ApplyCaseParams {} {
+    # ApplyCaseParams 会写 ::ThreeRodBend::MassFrequence；必须先创建该命名空间。
+    ::Batch::EnsureModules
+    ::Batch::ApplyMaterialPaths
     set ::ThreeRodBendStep1::RodMode [::Batch::Get rod_mode "跨距"]
     set ::ThreeRodBendStep1::RodDistance [::Batch::Get rod_distance "140"]
     set ::ThreeRodBendStep1::RodDiameter [::Batch::Get rod_diameter "6"]
@@ -660,6 +664,7 @@ proc ::Batch::ActionInspect {} {
     if {[catch {::ThreeRodBendStep1::EnsureMaterialModuleLoaded} err]} {
         error "加载材料模块失败：$err"
     }
+    ::Batch::ApplyMaterialPaths
 
     set matDict [dict create]
     if {[catch {set matDict [::matManager::readmatdict $::matManager::materialdictepath]}]} {
@@ -797,8 +802,6 @@ proc ::Batch::ActionBuildCase {} {
     # 先建组件表：ValidateMidComponentSelection 要求中框组件能在表里找到
     set kept [::Batch::PopulateComponentTree]
     ::Batch::ApplyCaseParams
-
-    ::Batch::EnsureModules
     ::Batch::InstrumentExport
 
     if {!$updateOnly} {
@@ -1042,7 +1045,6 @@ proc ::Batch::ActionExportInp {} {
     dict set ::Batch::Input participate [join $participating $::Batch::SEP]
     ::Batch::PopulateComponentTree
     ::Batch::ApplyCaseParams
-    ::Batch::EnsureModules
     ::Batch::InstrumentExport
     set ::ThreeRodBendStep1::ExportDirectory $copyPath
     dict set ::Batch::Input save_path $copyPath

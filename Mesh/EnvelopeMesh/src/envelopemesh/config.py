@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from .util import short_path
+from .software_discovery import auto_path, discover_hypermesh
 
 
 class ConfigurationError(ValueError):
@@ -50,10 +51,13 @@ class Config:
             if type(value) is not int or not 1 <= value <= 86400:
                 raise ConfigurationError(f"execution.{key} must be an integer in 1..86400")
             return value
+        hypermesh = os.environ.get("ENVELOPEMESH_HYPERMESH_PATH") or software.get("hypermesh_path", "")
+        if not hypermesh:
+            hypermesh = auto_path(discover_hypermesh())
         return cls(str(home), str(path),
                    resolve_path(os.environ.get("ENVELOPEMESH_RUNTIME") or storage.get("runtime_directory") or str(home / ".runtime"), path.parent),
                    resolve_path(os.environ.get("ENVELOPEMESH_OUTPUTS") or storage.get("output_directory") or str(home / "outputs"), path.parent),
-                   resolve_path(os.environ.get("ENVELOPEMESH_HYPERMESH_PATH") or software.get("hypermesh_path", ""), path.parent),
+                   resolve_path(hypermesh, path.parent),
                    duration("timeout_seconds"), duration("lock_timeout_seconds"))
 
     def dump(self):

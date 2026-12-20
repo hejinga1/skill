@@ -41,6 +41,8 @@ Windows HyperMesh 2020 上已有 HM，包含单个未切分、无已有单元的
 
 ## 前置检查
 
+`runtime-info` 会只读探测本机 HyperMesh，并在 `software_discovery` 中返回候选路径、版本和来源。显式配置优先；只有一个候选时自动采用，多个候选时必须让用户确认，不得擅自选择版本或安装软件。
+
 1. `cae capabilities` 中 `glassmesh` 可用。
 2. 运行 `cae run glassmesh -- runtime-info`，核对 hmbatch 路径和配置；原生 runtime 工作目录必须为 ASCII 路径，或具有可用的 Windows 8.3 短路径别名。该命令不启动软件。
 3. 用户明确输入 HM、组件名和新输出 HM 路径；输出父目录必须存在。

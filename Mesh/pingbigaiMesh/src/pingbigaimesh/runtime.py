@@ -22,6 +22,7 @@ from . import ENV_PREFIX, TOOL_PREFIX
 from .contracts import TOOLS, envelope, validate
 from .core import component_names, digest, make_plan, native_values, parameters, validate_plan
 from .delivery import apply_delivery_contract, cleanup_job, save_trusted_model, finish_terminal_job, recover_completed_result, write_final_publication, clear_final_publication
+from .software_discovery import auto_path, discover_hypermesh, software_report
 
 RESOURCES = Path(__file__).with_name("native")
 TERMINAL = {"completed", "partial", "failed", "cancelled", "interrupted"}
@@ -99,9 +100,12 @@ class Config:
         times = [execution.get(k, 14400) for k in ("timeout_seconds", "lock_timeout_seconds")]
         if any(type(v) is not int or not 1 <= v <= 86400 for v in times):
             raise ConfigurationError("execution timeouts must be integers in 1..86400")
+        hypermesh = os.environ.get(ENV_PREFIX + "_HYPERMESH_PATH") or data.get("software", {}).get("hypermesh_path", "")
+        if not hypermesh:
+            hypermesh = auto_path(discover_hypermesh())
         return cls(str(root), str(path), resolve(os.environ.get(ENV_PREFIX + "_RUNTIME") or
                    data.get("storage", {}).get("runtime_directory") or str(root / ".runtime")),
-                   resolve(os.environ.get(ENV_PREFIX + "_HYPERMESH_PATH") or data.get("software", {}).get("hypermesh_path", "")), *times)
+                   resolve(hypermesh), *times)
 
     def dump(self):
         return asdict(self)
@@ -707,12 +711,14 @@ class API:
             if action == "runtime_info":
                 provenance = json.loads((RESOURCES / "provenance.json").read_text(encoding="utf-8"))
                 executable = Path(self.config.hypermesh_path) if self.config.hypermesh_path else None
+                candidates = discover_hypermesh()
                 configured = bool(executable and executable.is_file() and executable.name.lower() == "hmbatch.exe" and os.name == "nt")
                 current_code = code_digest()
                 native_verified = bool(provenance.get("native_end_to_end_verified") and
                                        provenance.get("verified_code_sha256") == current_code)
                 result = {"success": True, "status": "ready" if configured else "needs_configuration",
                           "configuration": self.config.dump(), "code_sha256": current_code,
+                          "software_discovery": {"hypermesh": software_report(self.config.hypermesh_path, candidates, "hypermesh")},
                           "provenance": provenance, "native_verified": native_verified,
                           "availability_scope": "configuration/file existence only", "units": "model_units", "tool_count": len(TOOLS),
                           "scope": "mesh_only", "input_formats": [".hm", ".stp", ".step"],

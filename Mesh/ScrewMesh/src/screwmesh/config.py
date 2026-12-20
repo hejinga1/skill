@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from .util import short_path
+from .software_discovery import auto_path, discover_hypermesh, discover_simlab
 
 
 class ConfigurationError(ValueError):
@@ -53,11 +54,17 @@ class Config:
             if type(value) is not int or not 1 <= value <= 86400:
                 raise ConfigurationError(f"execution.{key} must be an integer in 1..86400")
             return value
+        hypermesh = os.environ.get("SCREWMESH_HYPERMESH_PATH") or software.get("hypermesh_path", "")
+        simlab = os.environ.get("SCREWMESH_SIMLAB_PATH") or software.get("simlab_path", "")
+        if not hypermesh:
+            hypermesh = auto_path(discover_hypermesh())
+        if not simlab:
+            simlab = auto_path(discover_simlab())
         return cls(str(home), str(path),
                    resolve_path(os.environ.get("SCREWMESH_RUNTIME") or storage.get("runtime_directory") or str(home / ".runtime"), path.parent),
                    resolve_path(os.environ.get("SCREWMESH_OUTPUTS") or storage.get("output_directory") or str(home / "outputs"), path.parent),
-                   resolve_path(os.environ.get("SCREWMESH_HYPERMESH_PATH") or software.get("hypermesh_path", ""), path.parent),
-                   resolve_path(os.environ.get("SCREWMESH_SIMLAB_PATH") or software.get("simlab_path", ""), path.parent),
+                   resolve_path(hypermesh, path.parent),
+                   resolve_path(simlab, path.parent),
                    resolve_path(os.environ.get("SCREWMESH_MESHOPT_SCRIPT") or software.get("meshopt_script", ""), path.parent),
                    resolve_path(os.environ.get("SCREWMESH_INPCLEAN_SCRIPT") or software.get("inpclean_script", ""), path.parent),
                    duration("timeout_seconds"), duration("lock_timeout_seconds"))

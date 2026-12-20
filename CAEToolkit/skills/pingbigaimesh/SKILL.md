@@ -25,6 +25,8 @@ description: 将明确指定的屏蔽盖 STP/STEP/HM 划分为混合 Hex8/Wedge6
 
 ## 前置检查
 
+`runtime-info` 会只读探测本机 HyperMesh，并在 `software_discovery` 中返回候选路径、版本和来源。显式配置优先；只有一个候选时自动采用，多个候选时必须让用户确认，不得擅自选择版本或安装软件。
+
 1. `cae capabilities` 中 `pingbigaimesh` 可用。
 2. 运行 `cae run pingbigaimesh -- runtime-info`，核对 `hmbatch.exe` 路径；原生 runtime 工作目录必须为 ASCII 路径，或具有可用的 Windows 8.3 短路径别名。不检查软件许可证。
 3. 确认输入存在、可读且为 `.stp/.step/.hm`。STP/STEP 的目标固定为同目录 `<输入stem>-mesh.hm` 且不得已存在；HM 的 `output_path` 必须省略或等于输入。

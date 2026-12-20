@@ -18,6 +18,8 @@ description: 将明确指定的 HM PCB、芯片、焊点和膜划分为网格，
 
 ## 前置检查
 
+`runtime-info` 会只读探测本机 HyperMesh，并在 `software_discovery` 中返回候选路径、版本和来源。显式配置优先；只有一个候选时自动采用，多个候选时必须让用户确认，不得擅自选择版本或安装软件。
+
 1. `cae capabilities` 中 `pcbmesh` 可用。
 2. 运行 `cae run pcbmesh -- runtime-info`，核对 hmbatch 路径；原生 runtime 工作目录必须为 ASCII 路径，或具有可用的 Windows 8.3 短路径别名。不检查软件许可证。
 3. 输入必须为 `.hm`，输出必须为不存在的新 HM，输出父目录存在。

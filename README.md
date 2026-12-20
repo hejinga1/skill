@@ -33,7 +33,7 @@
 
 ## Mesh 全局约束
 
-`Mesh/` 下 TetMesh 与 pingbigaimesh 接受 STP/STEP（输出 `<stem>-mesh.hm`）和 HM（网格原位写回输入路径），最终最多一个 HM；其它项目只接受 `.hm` 输入并交付一个 HM。TetMesh 默认不开 GUI、不四角加密并自动优化；pingbigaimesh 严格采用 `SolidMixedMesh.tcl` 原脚本默认参数且不开 GUI。所有项目统一遵守：不检查用户软件许可证，直接调用已配置的 HyperMesh/SimLab 和用户脚本；只负责网格划分、优化、质量检查与重载验收，拒绝材料、属性、接触、摩擦、绑定、载荷、工况、求解、HPC、后处理及几何/CAD 语义修复等非网格任务。原生进程退出且成果交付确认后清理中间文件；交付失败时保留可信快照并标记 `cleanup_required`，不得删除唯一的已验收成果。失败时返回最近一个已验收的上一步 HM（无则原输入；TetMesh/pingbigaimesh 的 STP/STEP 无已验收网格时返回零文件），并记录路径和 SHA-256。
+`Mesh/` 下 TetMesh 与 pingbigaimesh 接受 STP/STEP（输出 `<stem>-mesh.hm`）和 HM（网格原位写回输入路径），最终最多一个 HM；其它项目只接受 `.hm` 输入并交付一个 HM。TetMesh 默认不开 GUI、不四角加密并自动优化；pingbigaimesh 严格采用 `SolidMixedMesh.tcl` 原脚本默认参数且不开 GUI。所有项目统一遵守：不检查用户软件许可证，直接调用已配置的 HyperMesh/SimLab 和用户脚本；只负责网格划分、优化、质量检查与重载验收，拒绝材料、属性、接触、摩擦、绑定、载荷、工况、求解、HPC、后处理及几何/CAD 语义修复等非网格任务。`runtime-info` 会只读发现 HyperMesh/SimLab 候选路径并在 `software_discovery` 中报告；显式配置优先，单候选自动采用，多候选必须由用户确认，不得擅自选择版本或安装软件。原生进程退出且成果交付确认后清理中间文件；交付失败时保留可信快照并标记 `cleanup_required`，不得删除唯一的已验收成果。失败时返回最近一个已验收的上一步 HM（无则原输入；TetMesh/pingbigaimesh 的 STP/STEP 无已验收网格时返回零文件），并记录路径和 SHA-256。
 
 ## 必须统一核对的边界
 

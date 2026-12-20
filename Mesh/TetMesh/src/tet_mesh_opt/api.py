@@ -15,6 +15,7 @@ from .delivery import apply_delivery_contract, cleanup_job, finish_terminal_job,
 from .executor import RESOURCES, NativeError, code_digest, recover_native
 from .store import Store, TERMINAL, startup_lease_expired
 from .util import atomic_json, digest, file_lock, hidden_process, process_identity
+from .software_discovery import discover_hypermesh, discover_simlab, software_report
 
 
 class API:
@@ -56,14 +57,17 @@ class API:
 
     def runtime_info(self):
         paths = {}
+        discovery = {}
+        candidates = {"hypermesh_path": discover_hypermesh(), "simlab_path": discover_simlab()}
         for key in ("hypermesh_path", "simlab_path"):
             path = getattr(self.config, key)
             paths[key] = {"configured": bool(path), "path": path, "file_exists": bool(path and Path(path).is_file())}
+            discovery[key] = software_report(path, candidates[key], key.removesuffix("_path"))
         warnings = []
         if not paths["simlab_path"]["configured"]:
             warnings.append(f"首次使用及迁移设备后必须配置 SimLab 启动路径：{self.config.config_path} 的 software.simlab_path，或传 simlab_path / --simlab-path。")
         return {"success": True, "status": "ready" if all(p["file_exists"] for p in paths.values()) and os.name == "nt" else "needs_configuration",
-            "configuration": self.config.dump(), "software": paths, "warnings": warnings,
+            "configuration": self.config.dump(), "software": paths, "software_discovery": discovery, "warnings": warnings,
             "platform": sys.platform, "native_platform": "windows", "units": "mm", "corner_frame": "global_xy",
             "code_sha256": code_digest(), "provenance": json.loads((RESOURCES / "provenance.json").read_text(encoding="utf-8")),
             "availability_scope": "file existence only; native execution is validated separately",
