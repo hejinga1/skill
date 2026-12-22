@@ -156,15 +156,36 @@ HPC 可追加：
 
 `-ReplaceLegacyDirectHpc` 已退役，传入会停止，不再删除旧私有 Skill 或移除旧 MCP。
 
-## 7. TeamX 自动绑定
+## 7. TeamX 自动绑定与每机本地 HyperMesh
+
+> 多人推广、换电脑迁移与“每人在自己电脑跑本地 HyperMesh”完整手册见 [`TEAM_ONBOARDING.md`](TEAM_ONBOARDING.md)。
 
 ```powershell
 powershell -File scripts/bootstrap.ps1 `
-  -Skill geom-clean `
+  -RepoUrl https://github.com/hejinga1/skill.git -Ref <tag-or-commit> `
+  -Skill threebar `
   -RegisterTeamX `
-  -AgentId <current-agent-id> `
+  -AgentName "<绑定到本机Runtime的数字员工名>" `
   -NonInteractive -Yes
 ```
+
+### 本机 HyperMesh 自动发现与多版本指定
+
+加载 `threebar`、`geom-clean` 或任一网格 Skill 时，bootstrap 会只读探测当前 Windows 电脑已安装的 `hmbatch.exe` 与 Abaqus Explicit 模板（不启动软件、不查许可证）：
+
+- **本机仅有 1 个 HyperMesh**：自动选中并固定写入 `<InstallRoot>\config\threebar.toml` 与 `<InstallRoot>\mcp\cae-toolkit.json`（含 `THREEBAR_CONFIG`、`HYPERMESH_BATCH_EXE` 及对应网格项目环境变量），无需手工写 TOML。
+- **本机安装了多个 HyperMesh 版本**：不会猜测版本，在回执 `local_hypermesh.candidates` 中列出所有候选并标记 `needs_configuration`。用以下参数显式指定即可：
+
+```powershell
+powershell -File scripts/bootstrap.ps1 `
+  -RepoUrl https://github.com/hejinga1/skill.git -Ref <tag-or-commit> `
+  -Skill threebar `
+  -HmbatchPath "C:\Program Files\Altair\2020\hwdesktop\hm\bin\win64\hmbatch.exe" `
+  -RegisterTeamX -AgentName "<数字员工名>" `
+  -NonInteractive -Yes
+```
+
+也支持可选 `-TemplatePath <explicit模板路径>` 与 `-ThreeBarConfig <已有threebar.toml>`。
 
 Agent ID 自动解析顺序：
 
@@ -176,7 +197,7 @@ Agent ID 自动解析顺序：
 
 如果宿主没有注入身份，Agent 应通过 `multica agent list` 解析自己的唯一名称，并传入 `-AgentName`，不能要求用户手工绑定。
 
-安装前先确认目标身份和可读的员工私有 MCP 配置。接入使用员工私有 `cae-toolkit-<配置摘要>` 名称，不修改工作区共享 MCP，也不覆盖员工已有的其它服务；含脱敏配置时停止。Skill 内容与产物一致时复用，否则以 `rename` 策略隔离导入。只替换当前员工所选项目的工作区 Skill 引用，保留旧 Skill 记录与无关绑定；旧私有 Skill 内容冲突、禁用状态无法保留或平台未按预期替换时停止，不执行删除或先清空再绑定的兜底。注册后读回核验配置和绑定，具体 MCP 名称以回执为准。
+安装前先确认目标身份和可读的员工私有 MCP 配置。接入使用员工私有 `cae-toolkit-<配置摘要>` 名称，不修改工作区共享 MCP，也不覆盖员工已有的其它服务；含脱敏配置（`mcp_config_redacted=true`）时停止，提示在员工所有者的本机 PowerShell 执行 `-RegisterTeamX`，或去掉 `-RegisterTeamX`（可带 `-AgentId <id>`）仅原地升级本机 `venv` 与配置。Skill 内容与产物一致时复用，否则以 `rename` 策略隔离导入。只替换当前员工所选项目的工作区 Skill 引用，保留旧 Skill 记录与无关绑定；旧私有 Skill 内容冲突、禁用状态无法保留或平台未按预期替换时停止，不执行删除或先清空再绑定的兜底。注册后读回核验配置和绑定，具体 MCP 名称以回执为准。
 
 ## 8. Python 与离线模式
 
@@ -218,6 +239,13 @@ bootstrap 使用目标 Python 的 `-I -m cae_toolkit.cli capabilities` 验证安
 显式指定 InstallRoot 时仍检查持久性和部署归属。旧格式回执、不同员工/选择或无归属的已有 venv/MCP 文件不会被覆盖，应选择新的持久目录。`-WhatIf` 只输出计划，不创建目录、不克隆仓库或修改绑定。
 
 回执使用 schema_version=3，区分 `in_progress`、`failed`、`installed`、`registered`，记录阶段、部分注册状态、部署归属、真实解释器/模块路径和只读验证范围。通过预检并开始部署后的失败会写失败回执；预检失败不会覆盖已有回执，不能沿用旧成功声明。`native_execution_verified` 保持 false；`configuration_status=needs_configuration` 表示仍需确认软件路径。回执本身不是环境永久存活的证明，跨会话使用前仍需核对路径和启动情况。
+
+ThreeBar 额外生成（当本机自动发现或显式指定了 HyperMesh + Abaqus Explicit 模板时）：
+
+```text
+<InstallRoot>\config\threebar.toml
+<InstallRoot>\state\threebar-diagnostics\   # 仅在 ASCII 路径下启用，成功后自动清理任务子目录
+```
 
 HPC 额外生成：
 

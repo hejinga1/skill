@@ -11,6 +11,8 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Staged 3Bar modelling and INP export")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("describe")
+    rt = sub.add_parser("runtime-info", help="Read-only check of local HyperMesh, template and bundle readiness")
+    rt.add_argument("--config", default=None)
     check = sub.add_parser("check-dependencies")
     check.add_argument("--bundle", default=None)
     handoff = sub.add_parser("plan-handoff")
@@ -44,6 +46,11 @@ def main(argv=None) -> int:
         args = parser.parse_args(argv)
         if args.command == "describe":
             result = describe()
+        elif args.command == "runtime-info":
+            from .api import runtime_info
+            result = runtime_info(args.config)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0 if result.get("status") == "ready" else 2
         elif args.command == "check-dependencies":
             result = check_bundle(args.bundle)
         elif args.command == "plan-handoff":

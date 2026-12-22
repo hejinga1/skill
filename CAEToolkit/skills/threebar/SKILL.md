@@ -27,8 +27,8 @@ description: 在已确认的 STEP/HM 上分阶段完成三杆弯 HyperMesh 建�
 ## 前置检查
 
 1. `cae capabilities` 中 `threebar` 可用，版本与计划一致。
-2. 运行 `cae run threebar -- check-dependencies` 检查配置和资源。
-3. 执行机配置 hmbatch 与 Abaqus Explicit 模板；SimLab 仅在上游网格技能或旧自定义资源包仍需要时配置，当前 ThreeBar 流程不调用 SimLab。不硬编码开发机路径。
+2. 运行 `cae run threebar -- runtime-info` 和 `cae run threebar -- check-dependencies` 检查本机 HyperMesh、Abaqus Explicit 模板与资源包（单版本本机 HyperMesh 自动发现，多版本需显式配置，不猜测版本）。
+3. 执行机自动发现或显式配置 hmbatch 与 Abaqus Explicit 模板（`bootstrap.ps1` 自动为每台电脑生成隔离的 `threebar.toml` 并绑定 `THREEBAR_CONFIG`）；SimLab 仅在上游网格技能或旧自定义资源包仍需要时配置，当前 ThreeBar 流程不调用 SimLab。不硬编码开发机路径。
 4. 输入存在且非空；所有参与的非三杆组件必须已完成网格划分，组件名必须来自用户或真实检查结果。STEP 分类计划状态为 `requires_external_meshing` 时，必须先完成外部网格再重新 prepare。
 5. 队长全流程必须先把输入整理/另存为短名 `<简洁基名>-01.hm`（编号递增），后续只基于该 HM；省略 `--output-dir` 时使用该 HM 所在目录，Agent 仍应展示并确认。成功后只保留该 HM 与 FRONT/BACK INP。
 6. 告知用户 inspect/execute 会启动原生软件、写入副本；许可证不作为前置检查，直接执行脚本，实际报错时再报告。

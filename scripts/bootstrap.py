@@ -7,6 +7,7 @@ import json
 import os
 import queue
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,16 @@ import zipfile
 MCP_NAME = "cae-toolkit"
 DEFAULT_SKILL = "hpcbridge"
 SKILL_PROJECT_ALIASES = {"threebar": "threebar-assistant"}
+MESH_HYPERMESH_ENV = {
+    "tet-mesh-opt": "TET_MESH_OPT_HYPERMESH_PATH",
+    "glassmesh": "GLASSMESH_HYPERMESH_PATH",
+    "pingbigaimesh": "PINGBIGAIMESH_HYPERMESH_PATH",
+    "envelopemesh": "ENVELOPEMESH_HYPERMESH_PATH",
+    "screwmesh": "SCREWMESH_HYPERMESH_PATH",
+    "pcbmesh": "PCBMESH_HYPERMESH_PATH",
+    "fpcmesh": "FPCMESH_HYPERMESH_PATH",
+}
+HYPERMESH_PROJECTS = {"geom-clean", "threebar-assistant", *MESH_HYPERMESH_ENV}
 
 
 def run(command, *, cwd=None, env=None, check=True, capture=True, input_text=None, timeout=None):
@@ -197,12 +208,18 @@ def locate_repo(source_root: str | None, repo_url: str | None, ref: str | None, 
     elif repo_url:
         destination = workspace / "source" / "CAE-Agent-Toolkit"
         if destination.exists():
-            run(["git", "-C", destination, "fetch", "--tags", "--force"])
+            run(["git", "-C", destination, "fetch", "--tags", "--force", repo_url])
         else:
             destination.parent.mkdir(parents=True, exist_ok=True)
             run(["git", "clone", repo_url, destination])
         if ref:
-            run(["git", "-C", destination, "checkout", "--detach", ref])
+            target = ref
+            probe = run(["git", "-C", destination, "rev-parse", "--verify", f"{ref}^{{commit}}"], check=False)
+            if probe.returncode:
+                run(["git", "-C", destination, "fetch", "--force", repo_url, ref])
+                verify_ref = run(["git", "-C", destination, "rev-parse", "--verify", f"{ref}^{{commit}}"], check=False)
+                target = ref if verify_ref.returncode == 0 else "FETCH_HEAD"
+            run(["git", "-C", destination, "checkout", "--detach", target])
         root = destination.resolve()
     else:
         root = Path(__file__).resolve().parents[1]
@@ -309,16 +326,249 @@ def render_hpc_config(repo: Path, install_root: Path, destination: Path) -> None
         destination.write_text(text, encoding="utf-8")
 
 
-def write_mcp_config(python: Path, destination: Path, hpc_config: Path | None = None) -> None:
+def _registry_hypermesh_locations() -> list[tuple[str, str]]:
+    if os.name != "nt":
+        return []
+    import winreg
+
+    found: list[tuple[str, str]] = []
+    hives = (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER)
+    subkeys = (
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+        r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+    )
+    for hive in hives:
+        for subkey in subkeys:
+            try:
+                with winreg.OpenKey(hive, subkey) as root:
+                    for index in range(winreg.QueryInfoKey(root)[0]):
+                        try:
+                            name = winreg.EnumKey(root, index)
+                            with winreg.OpenKey(root, name) as item:
+                                display = str(winreg.QueryValueEx(item, "DisplayName")[0])
+                                if not any(word in display.lower() for word in ("hypermesh", "altair")):
+                                    continue
+                                location = ""
+                                for value_name in ("InstallLocation", "DisplayIcon"):
+                                    try:
+                                        value = str(winreg.QueryValueEx(item, value_name)[0]).strip('"')
+                                        if value:
+                                            location = value
+                                            break
+                                    except OSError:
+                                        pass
+                                if location:
+                                    found.append((location, display))
+                        except OSError:
+                            continue
+            except OSError:
+                continue
+    return found
+
+
+def _walk_hmbatch(root: str | Path):
+    root_path = Path(root).expanduser()
+    try:
+        if root_path.is_file():
+            if root_path.name.lower() == "hmbatch.exe":
+                yield root_path
+            return
+        if not root_path.is_dir():
+            return
+    except OSError:
+        return
+    root_path = root_path.resolve()
+    name = "hmbatch.exe"
+    patterns = (
+        name, f"*/{name}", f"*/*/{name}", f"*/bin/{name}", f"*/*/bin/{name}",
+        f"*/hwdesktop/hm/bin/win64/{name}", f"hwdesktop/hm/bin/win64/{name}",
+        f"*/hm/bin/win64/{name}", f"hm/bin/win64/{name}",
+    )
+    for pattern in patterns:
+        try:
+            yield from root_path.glob(pattern)
+        except OSError:
+            continue
+
+
+def derive_explicit_template(hmbatch_path: str | Path | None) -> Path | None:
+    if not hmbatch_path:
+        return None
+    try:
+        exe = Path(hmbatch_path).expanduser().resolve()
+    except OSError:
+        return None
+    bases: list[Path] = []
+    for parent in exe.parents:
+        if parent.name.lower() == "hwdesktop":
+            bases.append(parent)
+            break
+    if len(exe.parents) >= 4:
+        bases.append(exe.parents[3])
+    if len(exe.parents) >= 3:
+        bases.append(exe.parents[2])
+    seen: set[str] = set()
+    for base in bases:
+        key = str(base).casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        candidate = base / "templates" / "feoutput" / "abaqus" / "explicit"
+        try:
+            if candidate.is_file() and candidate.stat().st_size > 0:
+                return candidate.resolve()
+        except OSError:
+            continue
+    return None
+
+
+def discover_local_hypermesh(explicit_hmbatch: Path | None = None,
+                             explicit_template: Path | None = None) -> dict:
+    """Read-only local HyperMesh & Abaqus Explicit template discovery."""
+    candidates: dict[str, dict] = {}
+
+    def add(raw: str | Path, source: str) -> None:
+        path = Path(raw).expanduser()
+        try:
+            if path.is_file():
+                path = path.resolve()
+            elif path.is_dir():
+                for match in _walk_hmbatch(path):
+                    add(match, source)
+                return
+            else:
+                return
+        except OSError:
+            return
+        if path.name.lower() != "hmbatch.exe":
+            return
+        key = str(path).casefold()
+        match_ver = re.search(r"(?<!\d)(20\d{2})(?!\d)", str(path))
+        row = candidates.setdefault(key, {
+            "path": str(path), "name": path.name,
+            "version": match_ver.group(1) if match_ver else "unknown",
+            "sources": [], "exists": True,
+        })
+        if source not in row["sources"]:
+            row["sources"].append(source)
+
+    for env_key in ("HYPERMESH_BATCH_EXE", "THREEBAR_HMBATCH_PATH", "HYPERMESH_HOME", "ALTAIR_HOME", "HW_ROOTDIR"):
+        value = os.environ.get(env_key, "").strip()
+        if value:
+            add(value, "environment")
+    for location, display in _registry_hypermesh_locations():
+        add(location, "registry:" + display)
+    for root in (r"C:\Program Files\Altair", r"C:\Program Files (x86)\Altair",
+                 r"D:\soft\hypermesh", r"D:\Altair", r"C:\Altair",
+                 r"E:\Altair", r"E:\soft\hypermesh"):
+        add(root, "common-root")
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        if entry:
+            add(Path(entry) / "hmbatch.exe", "PATH")
+
+    ordered = sorted(candidates.values(), key=lambda row: (row["version"], row["path"]), reverse=True)
+    hm_path: Path | None = None
+    selection = "not_found"
+    if explicit_hmbatch is not None:
+        cand = Path(explicit_hmbatch).expanduser().resolve()
+        if not cand.is_file() or not cand.stat().st_size:
+            raise RuntimeError(f"HmbatchPath does not exist or is empty: {cand}")
+        if os.name == "nt" and cand.name.lower() != "hmbatch.exe":
+            raise RuntimeError(f"HmbatchPath must point to hmbatch.exe on Windows: {cand}")
+        hm_path = cand
+        selection = "configured"
+    elif len(ordered) == 1:
+        hm_path = Path(ordered[0]["path"]).resolve()
+        selection = "auto_selected"
+    elif len(ordered) > 1:
+        selection = "needs_confirmation"
+
+    tpl_path: Path | None = None
+    tpl_selection = "not_found"
+    if explicit_template is not None:
+        cand_tpl = Path(explicit_template).expanduser().resolve()
+        if not cand_tpl.is_file() or not cand_tpl.stat().st_size:
+            raise RuntimeError(f"TemplatePath does not exist or is empty: {cand_tpl}")
+        tpl_path = cand_tpl
+        tpl_selection = "configured"
+    elif hm_path is not None:
+        derived = derive_explicit_template(hm_path)
+        if derived is not None:
+            tpl_path = derived
+            tpl_selection = "auto_derived"
+
+    return {
+        "selection": selection,
+        "hmbatch_path": str(hm_path) if hm_path else None,
+        "template_selection": tpl_selection,
+        "template_path": str(tpl_path) if tpl_path else None,
+        "candidates": ordered,
+        "policy": "explicit configuration wins; only a single discovered candidate is auto-selected",
+    }
+
+
+def render_threebar_config(install_root: Path, destination: Path, hmbatch_path: Path, template_path: Path,
+                           *, force_update: bool = False) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.exists() and not force_update:
+        return
+    hm_str = Path(hmbatch_path).expanduser().resolve().as_posix()
+    tpl_str = Path(template_path).expanduser().resolve().as_posix()
+    diag_dir = (install_root / "state" / "threebar-diagnostics").resolve()
+    lines = [
+        "# Auto-generated local machine runtime configuration for ThreeBar.",
+        "# Re-run scripts/bootstrap.ps1 with -HmbatchPath / -TemplatePath to update.",
+        f'hmbatch_path = "{hm_str}"',
+        f'template_path = "{tpl_str}"',
+    ]
+    if str(diag_dir).isascii():
+        lines.append(f'diagnostics_dir = "{diag_dir.as_posix()}"')
+    lines.extend([
+        "",
+        "[timeouts]",
+        "inspect = 1800",
+        "import_step = 3600",
+        "build_case = 14400",
+        "export_inp = 7200",
+        "",
+    ])
+    destination.write_text("\n".join(lines), encoding="utf-8")
+
+
+def write_mcp_config(python: Path, destination: Path, hpc_config: Path | None = None, *,
+                     threebar_config: Path | None = None, hmbatch_path: Path | None = None,
+                     selected_project_ids: list[str] | None = None,
+                     allow_env_update: bool = False) -> None:
     python = persistent_path(python, "MCP Python")
     if not python.is_file():
         raise RuntimeError(f"MCP Python is missing: {python}")
-    environment = {"HPCBRIDGE_CONFIG": str(hpc_config)} if hpc_config else {}
+    environment: dict[str, str] = {}
+    if hpc_config:
+        environment["HPCBRIDGE_CONFIG"] = str(hpc_config)
+    if threebar_config:
+        environment["THREEBAR_CONFIG"] = str(threebar_config)
+    if hmbatch_path:
+        hm_resolved = str(Path(hmbatch_path).expanduser().resolve())
+        environment["HYPERMESH_BATCH_EXE"] = hm_resolved
+        for project_id in (selected_project_ids or []):
+            env_name = MESH_HYPERMESH_ENV.get(project_id)
+            if env_name:
+                environment[env_name] = hm_resolved
     payload = {"mcpServers": {MCP_NAME: {
         "command": str(python), "args": ["-I", "-m", "cae_toolkit.mcp_server"], "env": environment,
     }}}
-    if destination.exists() and json.loads(destination.read_text(encoding="utf-8")) != payload:
-        raise RuntimeError("Existing MCP configuration differs; choose a separate InstallRoot")
+    if destination.exists():
+        existing = json.loads(destination.read_text(encoding="utf-8"))
+        if existing != payload:
+            existing_entry = (existing.get("mcpServers") or {}).get(MCP_NAME) if isinstance(existing, dict) else None
+            same_runtime = (
+                allow_env_update
+                and isinstance(existing_entry, dict)
+                and existing_entry.get("command") == payload["mcpServers"][MCP_NAME]["command"]
+                and existing_entry.get("args") == payload["mcpServers"][MCP_NAME]["args"]
+            )
+            if not same_runtime:
+                raise RuntimeError("Existing MCP configuration differs; choose a separate InstallRoot")
     write_receipt(destination, payload)
 
 
@@ -337,7 +587,11 @@ def teamx_snapshot(multica: str, agent_id: str) -> tuple[dict, list]:
     if agent.get("id") != agent_id or agent.get("archived_at"):
         raise RuntimeError("Target Agent is missing or archived")
     if agent.get("mcp_config_redacted"):
-        raise RuntimeError("Agent MCP configuration is redacted; refusing to overwrite unknown entries")
+        raise RuntimeError(
+            "Agent MCP configuration is redacted; refusing to overwrite unknown entries. "
+            "Run bootstrap.ps1 with -RegisterTeamX from the agent owner's local PowerShell "
+            "(unredacted TeamX CLI login), or omit -RegisterTeamX for local-only install/in-place upgrade."
+        )
     config = agent.get("mcp_config") or {}
     if isinstance(config, str):
         config = json.loads(config)
@@ -524,10 +778,10 @@ def source_manifest(repo: Path, source: Path, skill_zip: Path) -> dict:
 
 
 def verify(python: Path, project_ids: list[str], projects: dict[str, dict], registry: dict[str, dict],
-           repo: Path | None = None) -> dict:
+           repo: Path | None = None, mcp_env: dict[str, str] | None = None) -> dict:
     python_info = validate_python(python)
     python_prefix = Path(python_info["prefix"]).resolve()
-    environment = os.environ.copy()
+    environment = {**os.environ, **(mcp_env or {})}
     result = run([python, "-I", "-m", "cae_toolkit.cli", "capabilities"], env=environment, check=False, timeout=30)
     if result.returncode not in (0, 2) or not result.stdout.strip():
         raise RuntimeError("cae capabilities failed or returned no data")
@@ -577,20 +831,32 @@ def verify(python: Path, project_ids: list[str], projects: dict[str, dict], regi
             raise RuntimeError(f"Installed module is missing or transient: {name}")
         if not Path(location).resolve().is_relative_to(python_prefix):
             raise RuntimeError(f"Module is shadowed by a source checkout or another environment: {name}")
-    mesh_ids = {"tet-mesh-opt", "glassmesh", "envelopemesh", "screwmesh", "pcbmesh", "fpcmesh", "pingbigaimesh"}
+    mesh_ids = set(MESH_HYPERMESH_ENV)
     runtime_checks = {}
     for project_id in project_ids:
-        if project_id not in mesh_ids:
+        if project_id in mesh_ids:
+            probe_args = ["runtime-info"]
+        elif project_id == "threebar-assistant":
+            probe_args = ["runtime-info"]
+        elif project_id == "geom-clean":
+            probe_args = ["--runtime-info"]
+        else:
             continue
         info = run([python, "-I", "-m", "cae_toolkit.cli", "run", checks[project_id]["registry_id"],
-                    "--", "runtime-info"], check=False, timeout=30)
-        value = json.loads(info.stdout)
+                    "--", *probe_args], env=environment, check=False, timeout=30)
+        try:
+            value = json.loads(info.stdout)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError(f"Read-only runtime-info returned invalid JSON for {project_id}") from exc
         if info.returncode not in (0, 2) or value.get("status") not in {"ready", "needs_configuration"}:
             raise RuntimeError(f"Read-only runtime-info failed for {project_id}")
         if value["status"] == "ready" and (info.returncode != 0 or value.get("success") is not True):
             raise RuntimeError(f"runtime-info readiness is inconsistent for {project_id}")
-        runtime_checks[project_id] = {"status": value["status"], "returncode": info.returncode,
-                                      "native_execution_verified": False}
+        runtime_checks[project_id] = {
+            "status": value["status"], "returncode": info.returncode,
+            "hmbatch_path": value.get("hmbatch_path"),
+            "native_execution_verified": False,
+        }
     return {"projects": checks, "installed_versions": installed_versions, "python": python_info,
             "module_locations": origins, "runtime_info": runtime_checks,
             "native_execution_verified": False, "verification_scope": "installation_and_read_only_configuration"}
@@ -713,7 +979,16 @@ def perform_bootstrap(args, install_root: Path, agent_id: str | None, base_pytho
         skill_map[item] for item in selected_skills if skill_map[item]))
     if args.hpcbridge_config and "hpcbridge" not in selected_skills:
         raise RuntimeError("HPC configuration is only applicable when hpcbridge is selected")
-    receipt.update(repo=str(repo), skills=selected_skills, projects=selected_project_ids, phase="environment")
+    if args.threebar_config and "threebar" not in selected_skills:
+        raise RuntimeError("ThreeBar configuration is only applicable when threebar is selected")
+    needs_hypermesh = bool(set(selected_project_ids) & HYPERMESH_PROJECTS)
+    local_hypermesh = (
+        discover_local_hypermesh(args.hmbatch_path, args.template_path)
+        if (needs_hypermesh or args.hmbatch_path or args.template_path)
+        else None
+    )
+    receipt.update(repo=str(repo), skills=selected_skills, projects=selected_project_ids,
+                   local_hypermesh=local_hypermesh, phase="environment")
     build_root = configure_temporary_directory(install_root, args.build_root)
     python = base_python if args.reuse_python else ensure_venv(install_root, str(base_python))
     python_info = validate_python(python)
@@ -734,11 +1009,38 @@ def perform_bootstrap(args, install_root: Path, agent_id: str | None, base_pytho
             raise RuntimeError(f"HPCBridge config not found: {hpc_config}")
         if not args.hpcbridge_config:
             render_hpc_config(repo, install_root, hpc_config)
+    threebar_config = None
+    if "threebar" in selected_skills:
+        if args.threebar_config:
+            threebar_config = persistent_path(args.threebar_config, "ThreeBar configuration")
+            if not threebar_config.is_file():
+                raise RuntimeError(f"ThreeBar config not found: {threebar_config}")
+        else:
+            candidate_tb_cfg = persistent_path(install_root / "config/threebar.toml", "ThreeBar configuration")
+            hm_ready = bool(local_hypermesh and local_hypermesh.get("hmbatch_path") and local_hypermesh.get("template_path"))
+            if hm_ready:
+                render_threebar_config(
+                    install_root, candidate_tb_cfg,
+                    Path(local_hypermesh["hmbatch_path"]), Path(local_hypermesh["template_path"]),
+                    force_update=bool(args.hmbatch_path or args.template_path),
+                )
+            if candidate_tb_cfg.is_file():
+                threebar_config = candidate_tb_cfg
+    resolved_hmbatch = Path(local_hypermesh["hmbatch_path"]) if (local_hypermesh and local_hypermesh.get("hmbatch_path")) else None
     mcp_config = install_root / "mcp/cae-toolkit.json"
-    write_mcp_config(python, mcp_config, hpc_config)
-    receipt.update(mcp_config=str(mcp_config), hpcbridge_config=str(hpc_config) if hpc_config else None,
+    write_mcp_config(
+        python, mcp_config, hpc_config,
+        threebar_config=threebar_config,
+        hmbatch_path=resolved_hmbatch if needs_hypermesh else None,
+        selected_project_ids=selected_project_ids,
+        allow_env_update=True,
+    )
+    mcp_env = json.loads(mcp_config.read_text(encoding="utf-8"))["mcpServers"][MCP_NAME].get("env", {})
+    receipt.update(mcp_config=str(mcp_config),
+                   hpcbridge_config=str(hpc_config) if hpc_config else None,
+                   threebar_config=str(threebar_config) if threebar_config else None,
                    phase="verification")
-    verification = verify(python, selected_project_ids, projects, registry, repo)
+    verification = verify(python, selected_project_ids, projects, registry, repo, mcp_env=mcp_env)
     receipt["verification"] = verification
     verification["mcp"] = verify_mcp(mcp_config, [item["registry_id"] for item in verification["projects"].values()], install_root)
     project_archives = {project: skill_zips[skill] for skill, project in skill_map.items()
@@ -787,6 +1089,9 @@ def main(argv=None) -> int:
     parser.add_argument("--skills")
     parser.add_argument("--profile", choices=["hpc", "full"])
     parser.add_argument("--hpcbridge-config", type=Path)
+    parser.add_argument("--threebar-config", type=Path)
+    parser.add_argument("--hmbatch-path", type=Path, help="Explicit local HyperMesh hmbatch.exe path")
+    parser.add_argument("--template-path", type=Path, help="Explicit local Abaqus explicit template path for ThreeBar")
     parser.add_argument("--register-teamx", action="store_true")
     parser.add_argument("--agent-id")
     parser.add_argument("--agent-name")
@@ -804,6 +1109,8 @@ def main(argv=None) -> int:
         parser.error("Choose either --profile or explicit Skills, not both")
     if args.hpcbridge_config and "hpcbridge" not in {*_requested_skills(args), args.profile}:
         parser.error("--hpcbridge-config is only applicable when hpcbridge is selected")
+    if args.threebar_config and args.profile != "full" and "threebar" not in set(_requested_skills(args)):
+        parser.error("--threebar-config is only applicable when threebar is selected")
     if args.register_teamx and not args.what_if and not args.yes:
         raise RuntimeError("TeamX registration requires --yes")
     agent_id = None
@@ -817,6 +1124,8 @@ def main(argv=None) -> int:
             raise RuntimeError("Current Agent identity is unavailable; no installation or bindings were changed")
         if not args.what_if:
             teamx_snapshot(args.multica, agent_id)
+    elif args.agent_id:
+        agent_id = args.agent_id.strip() or None
     if args.wheelhouse and not args.wheelhouse.is_dir():
         raise RuntimeError(f"Wheelhouse not found: {args.wheelhouse}")
     requested = ([] if args.profile == "full" else [DEFAULT_SKILL] if args.profile == "hpc"
@@ -828,6 +1137,12 @@ def main(argv=None) -> int:
     planned_python = base_python if args.reuse_python else install_root / "venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     deployment_id = hashlib.sha256(json.dumps([agent_id, scope_profile, sorted(set(requested))]).encode()).hexdigest()
     check_install_owner(install_root, deployment_id)
+    local_hypermesh_preview = (
+        discover_local_hypermesh(args.hmbatch_path, args.template_path)
+        if (args.profile == "full" or args.hmbatch_path or args.template_path
+            or bool(set(requested) & {"threebar", "geom-clean", *MESH_HYPERMESH_ENV}))
+        else None
+    )
     plan = {
         "repo": args.source_root, "repo_url": args.repo_url, "ref": args.ref,
         "install_root": str(install_root), "python": str(planned_python),
@@ -836,6 +1151,10 @@ def main(argv=None) -> int:
         "register_teamx": bool(args.register_teamx), "reuse_python": bool(args.reuse_python),
         "no_deps": bool(args.no_deps), "wheelhouse": str(args.wheelhouse) if args.wheelhouse else None,
         "build_root": str(args.build_root) if args.build_root else str(install_root / ".tmp"),
+        "hmbatch_path": local_hypermesh_preview["hmbatch_path"] if local_hypermesh_preview else None,
+        "template_path": local_hypermesh_preview["template_path"] if local_hypermesh_preview else None,
+        "threebar_config": str(args.threebar_config) if args.threebar_config else None,
+        "local_hypermesh": local_hypermesh_preview,
         "source_checkout_performed": False,
     }
     if args.what_if:

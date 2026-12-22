@@ -4,16 +4,17 @@ from __future__ import annotations
 from pathlib import Path
 import os
 
+from .discovery import runtime_info as _runtime_info
 from .workflow import ThreeBar
 
 
 def _service(config_path=None):
     from .runtime import load_config
-    if config_path is None and not os.environ.get("THREEBAR_CONFIG") and not (Path(__file__).resolve().parents[2] / "config/local.toml").is_file():
-        # Preparation/inspection planning needs no installed runtime; native inspection
-        # and execution still validate the local machine before any subprocess runs.
-        return ThreeBar(config={})
     return ThreeBar(config=load_config(config_path))
+
+
+def runtime_info(config_path: str | None = None) -> dict:
+    return _runtime_info(config_path)
 
 
 def prepare_case(input_path: str, metal_component: str, plastic_component: str,

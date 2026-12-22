@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 PROJECTS = {
     'geom-clean': ('geom_clean',10), 'tet-mesh-opt': ('tet_mesh_opt',12),
-    'glassmesh-bridge': ('glassmesh',10), 'threebar-assistant': ('threebar',7),
+    'glassmesh-bridge': ('glassmesh',10), 'threebar-assistant': ('threebar',8),
     'hpcbridge': ('hpcbridge',17), 'stiffness-post': ('stiffness_post',11),
 }
 
@@ -78,7 +78,7 @@ async def probe(distribution, version, home):
                 found += len((await client.list_tools()).tools)
     else:
         if module=='threebar':
-            names = ('describe_flow','check_dependencies','plan_handoff','prepare_case','inspect_case','classify_step','execute_case')
+            names = ('describe_flow','runtime_info','check_dependencies','plan_handoff','prepare_case','inspect_case','classify_step','execute_case')
             expected = {name:None for name in names}; readonly='describe_flow'
         else:
             tools = importlib.import_module(module+'.contracts').TOOLS

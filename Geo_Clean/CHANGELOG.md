@@ -1,5 +1,11 @@
 # 发布记录
 
+## 1.0.3（本机 HyperMesh 自动发现与只读 `runtime-info`，未发布）
+
+- 新增只读软件发现模块 `geom_clean.software_discovery` 与 `geom-clean --runtime-info` 选项：
+  - 解析优先级：`HYPERMESH_BATCH_EXE` > `hmbatch_path` > 本机唯一自动发现候选；多版本本机 HyperMesh 明确报错/返回 `needs_configuration`，不猜测版本。
+  - 与根目录 `scripts/bootstrap.ps1` 联动支持每人在各自 Windows 电脑上开箱即用运行本地 HyperMesh。
+
 ## 1.0.2（本地整改，未发布）
 
 - MCP manifest 与默认配置作为包资源读取；安装后不依赖源码 config 目录。

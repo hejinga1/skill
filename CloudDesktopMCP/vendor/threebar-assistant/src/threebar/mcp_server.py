@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .catalog import check_bundle, describe, plan
-from .api import prepare_case, inspect_case, classify_step, execute_case
+from .api import runtime_info, prepare_case, inspect_case, classify_step, execute_case
 
 
 def describe_flow() -> dict:
@@ -24,6 +24,7 @@ def main() -> None:
         raise SystemExit("Install the optional mcp dependency before starting threebar-mcp") from exc
     server = FastMCP("threebar-planner")
     server.tool()(describe_flow)
+    server.tool()(runtime_info)
     server.tool()(check_dependencies)
     server.tool()(plan_handoff)
     server.tool()(prepare_case)

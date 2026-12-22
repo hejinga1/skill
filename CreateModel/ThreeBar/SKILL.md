@@ -1,7 +1,7 @@
 ---
 name: threebar-assistant
 description: Build confirmed three-point-bend HM models and FRONT/BACK INP on Windows.
-version: 0.3.11
+version: 0.3.12
 platforms: [windows]
 metadata:
   hermes:
@@ -33,7 +33,7 @@ metadata:
 
 ## 必备条件
 
-- 从 `config/config.example.toml` 创建执行机私有 `config/local.toml`（或 `THREEBAR_CONFIG` 指向它）；配置 HyperMesh 的 hmbatch 和 Abaqus Explicit 模板。SimLab 仅在上游网格技能或旧自定义资源包仍需要时配置，当前 ThreeBar 流程不调用 SimLab。安装 Python 3.11+，MCP 方式另需 `mcp` 依赖；目标材料卡和目标机软件功能以实际脚本回执为准，不做许可证前置检查。资源包随仓库分发（`src/threebar/assets/3Bar/`），需要外部资源时设 `THREEBAR_BUNDLE` 或配置 `scripts_dir`。
+- 执行机需具备 Windows HyperMesh (`hmbatch.exe`) 与 Abaqus Explicit 模板：单版本本机安装会自动发现 `hmbatch.exe` 并派生模板（`threebar-assistant runtime-info` 可只读核验）；多版本或自定义路径时，由 `scripts/bootstrap.ps1 -HmbatchPath ...` 自动生成隔离的 `threebar.toml`（通过 `THREEBAR_CONFIG` 绑定），或从 `config/config.example.toml` 创建私有配置。SimLab 仅在上游网格技能或旧自定义资源包仍需要时配置，当前 ThreeBar 流程不调用 SimLab。安装 Python 3.11+，MCP 方式另需 `mcp` 依赖；目标材料卡和目标机软件功能以实际脚本回执为准，不做许可证前置检查。资源包随仓库分发（`src/threebar/assets/3Bar/`），需要外部资源时设 `THREEBAR_BUNDLE` 或配置 `scripts_dir`。
 - 每次请求需要实际存在、非空的 `.hm/.step/.stp`、拟作为金属/塑胶中框的准确名称，以及一个目标输出目录。`.step/.stp` 只能进入导入/分类阶段，分类计划状态为 `requires_external_meshing`，不得直接执行；外部网格完成后必须用新的 HM 重新 prepare。独立调用时省略输出目录默认源文件同目录的 `<stem>_3bar/`；队长全流程必须使用 `staged_hm=true`，输入为第一步另存的短名 HM，输出目录为该 HM 所在目录。`prepare_case` 只校验文件和参数，不证明组件名正确。队长流程最终只保留第一步 HM 与同目录的 `<HM stem>_FRONT_<load>.inp` / `<HM stem>_BACK_<load>.inp`，不保留第二个 HM；独立调用仍可保留 `<stem>_3bar.hm` 与双 INP。
 - 网格/材料/连接/工况会修改副本，可能耗时并启动原生软件。不要对生产模型做首次端到端试验。
 - 所有参与的非三杆组件必须在进入 ThreeBar 前完成网格划分；缺少网格时停止并交给上游网格技能处理，不得在本流程中补划。

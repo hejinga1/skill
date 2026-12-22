@@ -11,6 +11,7 @@ import tomllib
 from typing import Any
 
 from .catalog import bundle_path, check_bundle
+from .discovery import resolve_runtime_paths
 
 
 class RuntimeError3Bar(RuntimeError):
@@ -22,25 +23,61 @@ SEP = "\x1f"
 TIMEOUT = {"inspect": 1800, "import_step": 3600, "build_case": 14400, "export_inp": 7200}
 
 
+def find_config_path(path: str | Path | None = None) -> tuple[Path | None, bool]:
+    explicit = path if path is not None else os.environ.get("THREEBAR_CONFIG", "")
+    if explicit and str(explicit).strip():
+        return Path(explicit).expanduser(), True
+    repo_local = Path(__file__).resolve().parents[2] / "config" / "local.toml"
+    if repo_local.is_file():
+        return repo_local, False
+    user_local = Path.home() / ".threebar" / "local.toml"
+    if user_local.is_file():
+        return user_local, False
+    return None, False
+
+
 def load_config(path: str | Path | None = None) -> dict[str, Any]:
-    config_path = Path(path or os.environ.get("THREEBAR_CONFIG", "")) if (path or os.environ.get("THREEBAR_CONFIG")) else Path(__file__).resolve().parents[2] / "config" / "local.toml"
+    config_path, is_explicit = find_config_path(path)
+    if config_path is None:
+        return {}
     if not config_path.is_file():
-        raise RuntimeError3Bar(f"local runtime configuration missing: {config_path}; copy config/config.example.toml")
+        if is_explicit:
+            raise RuntimeError3Bar(f"local runtime configuration missing: {config_path}; copy config/config.example.toml")
+        return {}
     data = tomllib.loads(config_path.read_text(encoding="utf-8-sig"))
     data["_config_dir"] = str(config_path.resolve().parent)
+    data["_config_path"] = str(config_path.resolve())
     return data
 
 
 def ensure_runtime(cfg: dict) -> dict:
+    resolved = resolve_runtime_paths(cfg)
     paths = {}
-    for key in ("hmbatch_path", "template_path"):
-        raw = cfg.get(key)
-        if not isinstance(raw, (str, Path)) or not str(raw).strip():
-            raise RuntimeError3Bar(f"{key} must be configured as a nonempty path")
-        path = Path(raw).expanduser()
-        if not path.is_file() or not path.stat().st_size:
-            raise RuntimeError3Bar(f"{key} executable/template file missing or empty: {path}")
-        paths[key] = str(path.resolve())
+    if not resolved["hmbatch_path"]:
+        if resolved["hmbatch_selection"] == "needs_confirmation":
+            listed = ", ".join(item["path"] for item in resolved["candidates"])
+            raise RuntimeError3Bar(
+                f"multiple local HyperMesh installations found; configure hmbatch_path in THREEBAR_CONFIG "
+                f"or set HYPERMESH_BATCH_EXE: {listed}"
+            )
+        if resolved["hmbatch_selection"] == "invalid":
+            raise RuntimeError3Bar(
+                f"hmbatch_path executable/template file missing or empty: {resolved['hmbatch_configured_path']}"
+            )
+        raise RuntimeError3Bar(
+            "hmbatch_path must be configured as a nonempty path (no local HyperMesh installation auto-discovered)"
+        )
+    paths["hmbatch_path"] = resolved["hmbatch_path"]
+
+    if not resolved["template_path"]:
+        if resolved["template_selection"] == "invalid":
+            raise RuntimeError3Bar(
+                f"template_path executable/template file missing or empty: {resolved['template_configured_path']}"
+            )
+        raise RuntimeError3Bar(
+            "template_path must be configured as a nonempty path (Abaqus explicit template not found next to hmbatch.exe)"
+        )
+    paths["template_path"] = resolved["template_path"]
     simlab = cfg.get("simlab_path")
     if simlab is not None and str(simlab).strip():
         path = Path(simlab).expanduser()

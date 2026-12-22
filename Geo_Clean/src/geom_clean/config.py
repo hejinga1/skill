@@ -8,6 +8,8 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, PositiveFloat, PositiveInt
 
+from .software_discovery import auto_path, discover_hypermesh, software_report
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -114,16 +116,60 @@ class Config(BaseModel):
         return result
 
     def executable(self) -> Path:
-        value = os.environ.get("HYPERMESH_BATCH_EXE", "") or self.hmbatch_path
-        if not value:
-            raise ValueError("Configure hmbatch_path or HYPERMESH_BATCH_EXE")
-        path = Path(value).expanduser()
-        if not path.is_absolute():
-            path = self.project_root / path
-        path = path.resolve()
-        if not path.is_file():
-            raise FileNotFoundError(f"HyperMesh batch executable not found: {path}")
-        return path
+        value = os.environ.get("HYPERMESH_BATCH_EXE", "").strip() or self.hmbatch_path.strip()
+        if value:
+            path = Path(value).expanduser()
+            if not path.is_absolute():
+                path = self.project_root / path
+            path = path.resolve()
+            if not path.is_file():
+                raise FileNotFoundError(f"HyperMesh batch executable not found: {path}")
+            return path
+        candidates = discover_hypermesh()
+        if len(candidates) == 1:
+            path = Path(candidates[0]["path"]).resolve()
+            if path.is_file():
+                return path
+        if len(candidates) > 1:
+            listed = ", ".join(item["path"] for item in candidates)
+            raise ValueError(
+                f"Multiple local HyperMesh installations found ({len(candidates)}); "
+                f"configure hmbatch_path or HYPERMESH_BATCH_EXE: {listed}"
+            )
+        raise ValueError("Configure hmbatch_path or HYPERMESH_BATCH_EXE")
+
+    def runtime_info(self) -> dict:
+        candidates = discover_hypermesh()
+        explicit = os.environ.get("HYPERMESH_BATCH_EXE", "").strip() or self.hmbatch_path.strip()
+        configured = ""
+        if explicit:
+            path = Path(explicit).expanduser()
+            if not path.is_absolute():
+                path = self.project_root / path
+            configured = str(path.resolve())
+        report = software_report(configured, candidates)
+        resolved = ""
+        if report["configured_valid"]:
+            resolved = report["configured_path"]
+        elif report["selection"] == "auto_selected":
+            resolved = auto_path(candidates)
+        ready = bool(resolved and Path(resolved).is_file())
+        warnings = []
+        if not ready:
+            if report["selection"] == "needs_confirmation":
+                warnings.append("Multiple local HyperMesh installations found; set HYPERMESH_BATCH_EXE or hmbatch_path.")
+            elif configured:
+                warnings.append(f"Configured HyperMesh hmbatch.exe is missing or invalid: {configured}")
+            else:
+                warnings.append("Configure local HyperMesh hmbatch.exe via HYPERMESH_BATCH_EXE or config/config.local.yaml.")
+        return {
+            "status": "ready" if ready else "needs_configuration",
+            "success": ready,
+            "hmbatch_path": resolved or None,
+            "software_discovery": {"hypermesh": report},
+            "warnings": warnings,
+            "native_execution_verified": False,
+        }
 
     def scratch_root(self) -> Path:
         root = Path(self.staging_dir).expanduser() if self.staging_dir else self.project_root / ".runtime"

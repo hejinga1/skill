@@ -473,12 +473,19 @@ def main():
     parser.add_argument("input_path", nargs="?")
     parser.add_argument("--input", dest="input_option")
     parser.add_argument("--config")
+    parser.add_argument("--runtime-info", action="store_true",
+                        help="Read-only check of local HyperMesh availability (exits 0 when ready, 2 when needs_configuration)")
     parser.add_argument("--json", action="store_true", help="Return JSON to stdout, not a report file")
     parser.add_argument("--classify-only", action="store_true", help="Import, organize components and validate Assembly/reload only")
     parser.add_argument("--output-dir", help="Existing directory for the direct output HM; no task subfolder is created")
     parser.add_argument("--in-place-hm", action="store_true",
                         help="After successful validation, atomically replace the input HM; only .hm is accepted")
     args = parser.parse_args()
+    if args.runtime_info:
+        config_path = str(Path(args.config).resolve()) if args.config else None
+        info = Config.load(config_path).runtime_info()
+        print(json.dumps(info, ensure_ascii=False, indent=2))
+        return 0 if info["status"] == "ready" else 2
     raw = args.input_option or args.input_path
     if not raw:
         parser.error("Provide an input .stp/.step/.hm path")

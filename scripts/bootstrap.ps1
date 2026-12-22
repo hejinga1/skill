@@ -12,6 +12,9 @@ param(
     [ValidateSet("hpc", "full")]
     [string]$Profile = "",
     [string]$HpcBridgeConfig = "",
+    [string]$ThreeBarConfig = "",
+    [string]$HmbatchPath = "",
+    [string]$TemplatePath = "",
     [string]$AgentId = "",
     [string]$AgentName = "",
     [string]$Multica = "",
@@ -51,6 +54,9 @@ foreach ($Item in $Skill) { if ($Item) { $Arguments += @("--skill", $Item) } }
 if ($Skills) { $Arguments += @("--skills", $Skills) }
 if ($Profile) { $Arguments += @("--profile", $Profile) }
 if ($HpcBridgeConfig) { $Arguments += @("--hpcbridge-config", $HpcBridgeConfig) }
+if ($ThreeBarConfig) { $Arguments += @("--threebar-config", $ThreeBarConfig) }
+if ($HmbatchPath) { $Arguments += @("--hmbatch-path", $HmbatchPath) }
+if ($TemplatePath) { $Arguments += @("--template-path", $TemplatePath) }
 if ($AgentId) { $Arguments += @("--agent-id", $AgentId) }
 if ($AgentName) { $Arguments += @("--agent-name", $AgentName) }
 if ($Multica) { $Arguments += @("--multica", $Multica) }

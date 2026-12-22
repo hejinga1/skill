@@ -1,12 +1,12 @@
 # CAE 工具链项目目录
 
-> 统一 Agent 接入与可扩展 Skill/MCP 骨架见 [CAEToolkit](CAEToolkit/README.md)。它保留各项目独立安装，提供统一 CLI、能力发现和 Skill 构建；不包含远程执行。通用 Agent 自主加载见 [BOOTSTRAP.md](BOOTSTRAP.md)，HPC-only 入口见 [BOOTSTRAP_HPC.md](BOOTSTRAP_HPC.md)，总体架构与方案见 [HPC_AGENT_BOOTSTRAP_ARCHITECTURE.md](HPC_AGENT_BOOTSTRAP_ARCHITECTURE.md)。
+> 统一 Agent 接入与可扩展 Skill/MCP 骨架见 [CAEToolkit](CAEToolkit/README.md)。它保留各项目独立安装，提供统一 CLI、能力发现和 Skill 构建；不包含远程执行。**默认多人部署模式为“每人在自己电脑运行本地 HyperMesh + 各自独立数字员工”**，团队接入与换机迁移指南见 [TEAM_ONBOARDING.md](TEAM_ONBOARDING.md)；通用 Agent 自主加载见 [BOOTSTRAP.md](BOOTSTRAP.md)，HPC-only 入口见 [BOOTSTRAP_HPC.md](BOOTSTRAP_HPC.md)，总体架构与方案见 [HPC_AGENT_BOOTSTRAP_ARCHITECTURE.md](HPC_AGENT_BOOTSTRAP_ARCHITECTURE.md)。`CloudDesktopMCP` 仅作为可选的云桌面桥接保留。
 
 本目录包含十二个已登记的独立 Python 项目，不是自动执行的总流水线。本文及 `projects.toml` 是项目清单；`HANDOFF.md` 规定成果交接；`RELEASE_CHECKLIST.md` 列出发布和实机验收门槛。
 
 | 项目 | 本地源码版本 | 入口与能力 | 原生验收范围 |
 |---|---|---|---|
-| [Geo_Clean](Geo_Clean/README.md) | 1.0.2 | `geom-clean`；STEP/HM 整理、修复、成体 | 未完成真实端到端验收 |
+| [Geo_Clean](Geo_Clean/README.md) | 1.0.3 | `geom-clean`；STEP/HM 整理、修复、成体（支持本机 HyperMesh 自动发现） | 未完成真实端到端验收 |
 | [TetMesh](Mesh/TetMesh/README.md) | 1.0.2 | `tet-mesh-opt`；Tet4 生成、加密、候选优化 | 当前证据为 9 个合成 HyperMesh/SimLab 原生用例，含 HM 原位与 STP 交付；不代表生产模型或全部路径验收 |
 | [GlassMesh](Mesh/GlassMesh/README.md) | 0.2.1 | `glassmesh`；单块玻璃 Hex8 网格 | 未完成真实端到端验收 |
 | [pingbigaiMesh](Mesh/pingbigaiMesh/README.md) | 0.1.0 | `pingbigaimesh`；屏蔽件混合 Hex8/Wedge6 与焊锡网格，支持 STP/STEP 与 HM 原位 | 当前源对齐版本已通过 HyperMesh 2020 隔离薄块验收；pending 修复续跑未验收 |
@@ -14,7 +14,7 @@
 | [ScrewMesh](Mesh/ScrewMesh/README.md) | 0.1.0 | `screwmesh`；螺丝 Hex8 与可选结构 Tet 流程 | 未完成真实端到端验收；SimLab 路径未验收 |
 | [PCBMesh](Mesh/PCBMesh/README.md) | 0.2.0 | `pcbmesh`；PCB/芯片/焊锡网格与阶段恢复 | 历史基础流程有记录；恢复路径未实机验收 |
 | [FPCMesh](Mesh/FPCMesh/README.md) | 0.1.0 | `fpcmesh`；FPC 薄壁件 Hex8 网格 | 未完成真实端到端验收 |
-| [ThreeBar](CreateModel/ThreeBar/README.md) | 0.3.11 | `threebar-assistant`；三杆弯建模与双 INP 导出 | 已完成 3 组件自定义材料 + 双 COHESIVE + FRONT 单方向合成模型 HyperMesh 2020 `hmbatch` 端到端验证；真实生产模型端到端仍未验收 |
+| [ThreeBar](CreateModel/ThreeBar/README.md) | 0.3.12 | `threebar-assistant`；三杆弯建模与 INP 导出（支持本机 HyperMesh/模板自动发现） | 已完成 3 组件自定义材料 + 双 COHESIVE + FRONT 单方向合成模型 HyperMesh 2020 `hmbatch` 端到端验证；真实生产模型端到端仍未验收 |
 | [HPCBridge](HPC/HPCBridge/README.md) | 0.2.1 | `hpcbridge`；通用 Slurm 提交、恢复、监控 | 已完成真实 SSH/Slurm 提交冒烟；求解结果未验收 |
 | [StiffnessPost](PostProcess/StiffnessPost/README.md) | 0.1.2 | `stiffness-post`；ODB 数值、导出、动画/PPT | 未完成真实 ODB/Office 验收 |
 | [HyperMeshExpert](HyperMeshExpert/README.md) | 0.4.0.dev0 | `hypermesh-expert`；受控 HyperMesh API 检索与原生作业 | 离线/夹具验证，未完成端到端验收 |
@@ -50,5 +50,5 @@
 - 缺失的 SKILL/接入指南已登记到相关包配置。
 - 源码当前按根仓库统一跟踪；`CreateModel/ThreeBar`、`Geo_Clean`、`Mesh/TetMesh` 的旧嵌套 Git 元数据已移出，旧备份已按所有者要求删除。各已登记工程项目的 `.gitlab-ci.yml`、`scripts/ci_verify.py`、`scripts/installed_probe.py`和`docs/GITLAB.md`仍按可独立交付设计，不依赖本根目录执行。测试套件已移除；CI只检查源码元数据、构建并隔离安装验证wheel/sdist，报告明确记录 `tests=not_run_removed`，不产出JUnit，也不表示单元测试通过。只保留通过交付检查的产物，不自动发布。
 - 新分发包仍需在实际GitLab Runner构建及隔离验证；本地源码检查不能冒充远程流水线已成功。
-- CloudDesktopMCP 的 vendor ThreeBar 已同步到 0.3.11，但真实云桌面端到端仍未验收。
+- CloudDesktopMCP（可选云桌面桥接）的 vendor ThreeBar 已同步到 0.3.12，真实云桌面端到端仍未验收；默认推荐使用每台电脑各自的本地 HyperMesh（见 [TEAM_ONBOARDING.md](TEAM_ONBOARDING.md)）。
 - 仓库地址、可见性、LICENSE/NOTICE、真实模型/集群验收由所有者明确决定。GlassMesh、HPCBridge、StiffnessPost、EnvelopeMesh、ScrewMesh、FPCMesh、HyperMeshExpert 的授权仍是发布阻塞点。未自动提交、上传、修改许可证或运行生产计算。

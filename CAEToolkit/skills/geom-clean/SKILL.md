@@ -29,7 +29,7 @@ description: 将 STEP/HM 导入隔离副本，完成几何清理、修复、封�
 
 ## 前置检查
 
-1. `cae capabilities` 中 `geom-clean` 可用，HyperMesh 2020 / hmbatch 配置有效。
+1. `cae capabilities` 中 `geom-clean` 可用，运行 `cae run geom-clean -- --runtime-info` 核对本机 HyperMesh 2020 / `hmbatch.exe` 就绪状态（单版本自动发现，多版本需通过 `HYPERMESH_BATCH_EXE`、`hmbatch_path` 或 `bootstrap.ps1 -HmbatchPath` 显式指定）。
 2. 核对输入存在、可读、扩展名合法，并记录源文件 SHA-256。
 3. 默认在输入文件所在目录直接输出 HM；`--output-dir` 仅用于指定其他已存在输出目录，不创建任务子目录。
 4. 明确本次是完整清理还是仅分类。完整清理发现破面、缺口、游离面或多余重复面等可修复缺陷时，直接自动修复并复检，不询问是否修复；只有证据不足、用途不明或无法可靠修复时才停止该项并报告。

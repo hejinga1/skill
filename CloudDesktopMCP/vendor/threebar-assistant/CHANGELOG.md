@@ -1,5 +1,12 @@
 # 发布记录
 
+## 0.3.12（本地单机自动发现 HyperMesh 与多人本机分发支持，未发布）
+
+- 新增只读软件发现模块 `threebar.discovery` 与 `threebar-assistant runtime-info` CLI 子命令及 MCP `runtime_info` 工具：
+  - 按 `THREEBAR_CONFIG` > `config/local.toml` > `~/.threebar/local.toml` > `THREEBAR_HMBATCH_PATH`/`HYPERMESH_BATCH_EXE` > 本机只读自动发现（注册表 / 环境变量 / 常见 Altair 安装目录 / `PATH`）解析 `hmbatch.exe`，并自动从 `<hwdesktop>/templates/feoutput/abaqus/explicit` 派生 Abaqus Explicit 模板（可由 `THREEBAR_TEMPLATE_PATH` 或 `template_path` 覆盖）。
+  - 严格沿用“显式配置优先；单候选自动采用；多候选必须由用户确认（`needs_confirmation`），不得猜测版本；零候选返回 `needs_configuration`”策略；不启动 HyperMesh、不检查许可证。
+- `scripts/bootstrap.ps1` / `scripts/bootstrap.py` 新增 `-HmbatchPath`、`-TemplatePath`、`-ThreeBarConfig`，加载 `threebar` 时自动发现本机 HyperMesh、生成隔离的 `<InstallRoot>/config/threebar.toml`、写入 `THREEBAR_CONFIG` 并执行 `runtime-info` 只读验收。
+
 ## 0.3.11（本地人工指令优先、已有材料保留与单方向/场输出可配，未发布）
 
 - `parameters` 白名单新增 3 项人工指令覆盖参数（默认均保持原有行为向后兼容）：

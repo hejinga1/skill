@@ -2,7 +2,7 @@
   "schema_version": 1,
   "projects": {
     "geom-clean": {
-      "version": "1.0.2",
+      "version": "1.0.3",
       "package": "geom-clean",
       "command": "geom-clean",
       "command_env": "CAE_GEOM_CLEAN_CMD",
@@ -58,7 +58,7 @@
       "description": "FPC thin-wall Hex8 meshing"
     },
     "threebar": {
-      "version": "0.3.11",
+      "version": "0.3.12",
       "package": "threebar-assistant",
       "command": "threebar-assistant",
       "command_env": "CAE_THREEBAR_CMD",

@@ -169,6 +169,13 @@ MCP 服务需由目标 Agent 在执行机安装并登记；不同 OS 的客户�
   - 检测失败自动清理临时集合，且拒绝覆盖非 `SURFACE_ELEMENT` 同名集合；`rename_plastic_to` 与 `export_inp` 前缀纠偏同步覆盖 `cohesive_pairs`。
 - `inp.py` 扩展只读核验 `*SURFACE INTERACTION, NAME=COHESIVE` 作用域下的 `*COHESIVE BEHAVIOR`、`*DAMAGE INITIATION` 与 `*DAMAGE EVOLUTION`（不与 `*MATERIAL` 损伤块混淆），以及 `*CONTACT PROPERTY ASSIGNMENT` 的全局摩擦行、COHESIVE 配对数、表面定义存在性与配对匹配，结果写入 `inp_validation.cohesive`。
 
+## 0.3.12 本机 HyperMesh 自动发现与 `runtime-info`
+
+- 支持每人在各自 Windows 电脑上运行本地 HyperMesh，不再强制手工编写 `config/local.toml`：
+  - 单版本本机 HyperMesh 自动发现 `hmbatch.exe` 并派生 `<hwdesktop>/templates/feoutput/abaqus/explicit` 模板；
+  - 多版本本机安装时返回 `needs_confirmation` 并列出全部候选路径，需通过 `THREEBAR_CONFIG`、`HYPERMESH_BATCH_EXE` 或 `scripts/bootstrap.ps1 -HmbatchPath ...` 显式指定。
+- 新增只读检查命令：`python -m threebar.cli runtime-info`（就绪退出码 `0`，需配置退出码 `2`）及 MCP 工具 `runtime_info`。
+
 ## 0.3.11 人工指令优先、已有材料保留与单方向/场输出可配
 
 - `parameters` 新增 3 项可选覆盖开关（默认值与旧行为一致）：
