@@ -1,7 +1,7 @@
 ---
 name: threebar-assistant
 description: Build confirmed three-point-bend HM models and FRONT/BACK INP on Windows.
-version: 0.3.9
+version: 0.3.10
 platforms: [windows]
 metadata:
   hermes:
@@ -77,13 +77,13 @@ metadata:
 
 ## INP参数验收
 
-parameters.mass_scaling_frequency为正整数，默认1；mass_scale是DT时间增量，不能当质量倍数。真实输出与计划参数/方向/采样匹配后才接受，文件名（例如7mm）不能代替实际BOUNDARY。
+parameters.mass_scaling_frequency为正整数，默认1；mass_scale是DT时间增量，不能当质量倍数。COHESIVE 界面参数默认沿用原预设（`cohesive_criterion="MAXS"`、三向应力 `35/35/35`、`cohesive_mixed_mode="NONE"`、`cohesive_fracture_energy=0.01`）；切换 `cohesive_criterion="QUADS"` 或 `cohesive_mixed_mode="BK"/"POWER LAW"` 时，必须在 `parameters` 中显式提供经用户确认的 `cohesive_power` 及三向临界断裂能（`cohesive_normal_fracture_energy` / `cohesive_shear_fracture_energy_1` / `cohesive_shear_fracture_energy_2`），且不能与单一 `cohesive_fracture_energy` 混用。多金属中框需要多对 COHESIVE 时，在 `prepare_case` 中显式传入 `cohesive_pairs`（必须包含主 `metal_component`/`plastic_component` 配对，所有成员须在模型中且参与计算）。真实输出与计划参数/方向/采样及 COHESIVE 卡片与接触分配匹配后才接受，文件名（例如7mm）不能代替实际BOUNDARY。
 
 返回inp_validation及solver_ready=false；case_parameters_only检查不等于完整模型/材料/接触或求解有效。复杂多部件/多金属/多接触图按明确范围检查，不能为了旧接口自动合并/删附件。未支持的作用域/依赖明确停止，旧计划重新准备确认。
 
 ## 调用顺序（不可跳步）
 
-1. 调 `prepare_case(input_path, metal_component, plastic_component, output_dir, parameters?, participate?, exclude?, rename_plastic_to?, staged_hm?)` 获取带 SHA-256 的计划（不运行 hmbatch）。队长全流程必须传 `staged_hm=true`。展示用户指定路径、参与/排除集合与案例参数；若缺失或不确定，询问。
+1. 调 `prepare_case(input_path, metal_component, plastic_component, output_dir, parameters?, participate?, exclude?, rename_plastic_to?, staged_hm?, cohesive_pairs?)` 获取带 SHA-256 的计划（不运行 hmbatch）。队长全流程必须传 `staged_hm=true`。展示用户指定路径、参与/排除集合、COHESIVE 配对与案例参数；若缺失或不确定，询问。
 2. 调 `inspect_case(plan)`：HM 由 hmbatch 读取真实组件；独立 STEP 调用只导入新 HM，返回候选（首次导入 **merge=false**）。队长 `staged_hm` 模式输入已是第一步 HM，不走 STEP 导入。不从关键字直接确定材料类别；独立 STEP 调用可能在新输出目录写入 `unmerged.hm`，运行前告知用户。若未找到指定名称，停止并让用户修正后重建计划。
 3. STEP 路径：展示 `inspection.components` 完整源组件清单及 `metal_candidates`/`plastic_candidates`/`other_candidates` 三组提示，取得用户对本次**具体金属/塑胶归类**的确认后，使用 `classify_step(plan, metal_components, plastic_components, confirmed=true)`。候选类别不限制人工选择，但所选名称必须真实存在于完整清单，两组须非空、不重复、不重叠。旧检查计划若缺少完整清单、实际实体数或合并验收信息，使用新的输出目录重新准备和检查。该操作重新导入并合并到 `classified.hm`；拒绝目标名碰撞和移动失败，核验数量及重载后的精确实体 ID，返回状态 `requires_external_meshing`。此时必须停止，不得调用 `execute_case`；先按“队长预检约束”检查分类后的 HM，再交由外部网格技能完成非三杆组件网格划分。外部网格完成后，必须使用新的 HM 重新 `prepare_case`，旧 STEP 计划作废。HM 输入不走此步。
 4. 仅对新的、状态为 `ready_to_confirm` 的 HM 计划，展示**完整**输入/输出、组件、网格/材料/连接/工况及双 INP 写入范围，等待用户在检查结果之后确认。随后才调 `execute_case(plan, confirmed=true)`；不代用户批准，不传旧计划，不调用原始 `3bar_batch.tcl` 绕过阶段门控。执行器在 diagnostics_dir 的临时工作区复制模型并逐步调用原脚本；`staged_hm` 模式成功后删除建模 HM，只把双 INP 发布到第一步 HM 所在目录。旧 `build_case` 本身会执行外部网格校验、三杆创建与网格、材料和连接，不能用它“只建工况”。

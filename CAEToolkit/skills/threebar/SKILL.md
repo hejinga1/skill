@@ -57,6 +57,7 @@ cae run threebar -- execute-case --plan <ready_to_confirm计划JSON> --confirmed
 | `--staged-hm` | 队长流程必填 | 输入必须是第一步另存的 `<名称>-<NN>.hm`；最终只保留该 HM 与双 INP，不保留第二个 HM |
 | `--parameters` | 否 | JSON 对象；关键工程值必须由用户确认 |
 | `--participate`、`--exclude` | 否 | JSON 组件名数组，范围需明确 |
+| `--cohesive-pairs` | 否 | 多金属/多对 COHESIVE 时的 JSON 二元组数组（如 `[["M1","P"],["M2","P"]]`）；须包含主金属/塑胶配对，所涉组件均跳过自动 Tie 并纳入 `MID-PEEQ-set` |
 | `--rename-plastic-to` | 否 | 目标塑胶组件名；检查碰撞 |
 | `--plan` | 是 | 上一步返回的精确计划，不手工改写 |
 | `--confirmed` | 写操作 | 仅表示用户已确认当前计划，不是 Agent 自授权 |
@@ -75,6 +76,16 @@ cae run threebar -- execute-case --plan <ready_to_confirm计划JSON> --confirmed
 | `mass_scaling_frequency` | 正整数，默认 1 | 质量缩放频率 |
 | `output_field_interval` | 正数，默认 0.1 | 场输出采样间隔 |
 | `output_history_interval` | 正数，默认 0.01 | 历史输出采样间隔 |
+| `cohesive_criterion` | `MAXS` / `QUADS`，默认 `MAXS` | COHESIVE 损伤起始准则 |
+| `cohesive_normal_stress` | 正数，默认 35 | COHESIVE 法向起始应力（单位与模型一致） |
+| `cohesive_shear_stress_1` | 正数，默认 35 | COHESIVE 第一切向起始应力 |
+| `cohesive_shear_stress_2` | 正数，默认 35 | COHESIVE 第二切向起始应力 |
+| `cohesive_mixed_mode` | `NONE` / `BK` / `POWER LAW`，默认 `NONE` | COHESIVE 能量损伤演化混合模式 |
+| `cohesive_fracture_energy` | 正数，默认 0.01（仅 `NONE` 模式） | 单一断裂能；`BK`/`POWER LAW` 模式下不可显式传入，规范化为 `null` |
+| `cohesive_power` | 正数（`BK` / `POWER LAW` 必填） | 混合模式指数 `POWER`；`NONE` 模式必须为 `null`，不做静默默认 |
+| `cohesive_normal_fracture_energy` | 正数（`BK` / `POWER LAW` 必填） | 法向临界断裂能 `G_Ic`；`NONE` 模式必须为 `null` |
+| `cohesive_shear_fracture_energy_1` | 正数（`BK` / `POWER LAW` 必填） | 第一切向临界断裂能 `G_IIc`；`NONE` 模式必须为 `null` |
+| `cohesive_shear_fracture_energy_2` | 正数（`BK` / `POWER LAW` 必填） | 第二切向临界断裂能 `G_IIIc`；`NONE` 模式必须为 `null` |
 
 未知字段会被拒绝。不得把网页草稿字段或旧方向参数直接当作该 JSON。
 
@@ -140,7 +151,7 @@ NewTetmesh 任务目录、INP 导出暂存和原生日志位于 diagnostics_dir�
 - `status=passed`；
 - `check_passed=true`；
 - HM 非空且双方向 `inp_files` 齐全；
-- `inp_validation` 通过，实际载荷方向、幅值、约束、质量缩放和采样间隔与计划一致。
+- `inp_validation` 通过，实际载荷方向、幅值、约束、质量缩放、采样间隔、`COHESIVE` 损伤起始/演化卡片及 `*CONTACT PROPERTY ASSIGNMENT` 配对均与计划一致。
 
 文件名中的数值不能代替 INP 内容检查。`case_parameters_only` 通过不等于完整模型/材料/接触验收。返回 `solver_ready=false`；导出不是求解。
 

@@ -21,7 +21,19 @@ class WorkflowError(ValueError):
 DEFAULT_PARAMETERS = {"rod_mode": "跨距", "rod_distance": 140, "rod_diameter": 6,
                       "load_type": "加载位移", "load_value": 8, "calculation_time": 10,
                       "mass_scale": 1.6e-5, "mass_scaling_frequency": 1, "output_field_interval": 0.1,
-                      "output_history_interval": 0.01}
+                      "output_history_interval": 0.01,
+                      "cohesive_criterion": "MAXS",
+                      "cohesive_normal_stress": 35,
+                      "cohesive_shear_stress_1": 35,
+                      "cohesive_shear_stress_2": 35,
+                      "cohesive_mixed_mode": "NONE",
+                      "cohesive_fracture_energy": 0.01,
+                      "cohesive_power": None,
+                      "cohesive_normal_fracture_energy": None,
+                      "cohesive_shear_fracture_energy_1": None,
+                      "cohesive_shear_fracture_energy_2": None}
+COHESIVE_MIXED_FIELDS = ("cohesive_power", "cohesive_normal_fracture_energy",
+                         "cohesive_shear_fracture_energy_1", "cohesive_shear_fracture_energy_2")
 CHECK_NAMES = ("mesh", "material", "connect", "rod", "load", "output", "template")
 
 
@@ -37,6 +49,11 @@ def _token(data: dict) -> str:
     return sha256(json.dumps({k: v for k, v in data.items() if k != "plan_id"}, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
 
 
+def _require_positive_finite(value: Any, field: str) -> None:
+    if type(value) not in (float, int) or not math.isfinite(value) or value <= 0:
+        raise WorkflowError(f"{field} must be positive and finite")
+
+
 def _parameters(values: dict | None) -> dict:
     received = {} if values is None else values
     if not isinstance(received, dict):
@@ -45,15 +62,35 @@ def _parameters(values: dict | None) -> dict:
     if unknown:
         raise WorkflowError("unknown case parameters: " + ", ".join(sorted(unknown)))
     result = {**DEFAULT_PARAMETERS, **received}
-    for field, choices in (("rod_mode", ("跨距", "边距")), ("load_type", ("加载位移", "加载力"))):
+    for field, choices in (("rod_mode", ("跨距", "边距")),
+                           ("load_type", ("加载位移", "加载力")),
+                           ("cohesive_criterion", ("MAXS", "QUADS")),
+                           ("cohesive_mixed_mode", ("NONE", "BK", "POWER LAW"))):
         if result[field] not in choices:
             raise WorkflowError(f"invalid {field}")
-    for field in set(result) - {"rod_mode", "load_type"}:
-        value = result[field]
-        if type(value) not in (float, int) or not math.isfinite(value) or value <= 0:
-            raise WorkflowError(f"{field} must be positive and finite")
+    always_positive = (
+        "rod_distance", "rod_diameter", "load_value", "calculation_time",
+        "mass_scale", "mass_scaling_frequency", "output_field_interval",
+        "output_history_interval", "cohesive_normal_stress",
+        "cohesive_shear_stress_1", "cohesive_shear_stress_2",
+    )
+    for field in always_positive:
+        _require_positive_finite(result[field], field)
     if type(result['mass_scaling_frequency']) is not int:
         raise WorkflowError('mass_scaling_frequency must be a positive integer')
+    if result["cohesive_mixed_mode"] == "NONE":
+        _require_positive_finite(result["cohesive_fracture_energy"], "cohesive_fracture_energy")
+        for field in COHESIVE_MIXED_FIELDS:
+            if result[field] is not None:
+                raise WorkflowError(f"{field} is only allowed when cohesive_mixed_mode is BK or POWER LAW")
+    else:
+        if "cohesive_fracture_energy" in received and received["cohesive_fracture_energy"] is not None:
+            raise WorkflowError("cohesive_fracture_energy cannot be set when cohesive_mixed_mode is BK or POWER LAW")
+        result["cohesive_fracture_energy"] = None
+        for field in COHESIVE_MIXED_FIELDS:
+            if result[field] is None:
+                raise WorkflowError(f"{field} is required when cohesive_mixed_mode is {result['cohesive_mixed_mode']}")
+            _require_positive_finite(result[field], field)
     return result
 
 
@@ -74,6 +111,46 @@ def _selected(values, name):
     if len(set(result)) != len(result):
         raise WorkflowError(f"duplicate {name}")
     return result
+
+
+def _cohesive_pairs(values, *, metal: str, plastic: str, rename_plastic_to: str = "") -> list[list[str]] | None:
+    if values is None:
+        return None
+    if not isinstance(values, list) or not values:
+        raise WorkflowError("cohesive_pairs must be a nonempty list of [component_a, component_b] pairs")
+    pairs: list[list[str]] = []
+    seen: set[frozenset[str]] = set()
+    primary = frozenset((metal.casefold(), plastic.casefold()))
+    for item in values:
+        if not isinstance(item, (list, tuple)) or len(item) != 2:
+            raise WorkflowError("each cohesive pair must contain exactly two component names")
+        first = _component_name(item[0])
+        second = _component_name(item[1])
+        if first.casefold() == second.casefold():
+            raise WorkflowError("cohesive pair components must be distinct")
+        key = frozenset((first.casefold(), second.casefold()))
+        if key in seen:
+            raise WorkflowError("duplicate cohesive pair")
+        seen.add(key)
+        if rename_plastic_to:
+            for member in (first, second):
+                if member.casefold() != plastic.casefold() and member.casefold() == rename_plastic_to.casefold():
+                    raise WorkflowError("rename_plastic_to collides with a cohesive_pairs component")
+        pairs.append([first, second])
+    if primary not in seen:
+        raise WorkflowError("cohesive_pairs must include the primary metal/plastic component pair")
+    return pairs
+
+
+def _effective_cohesive_pairs(plan: dict) -> list[list[str]]:
+    pairs = plan.get("cohesive_pairs")
+    if pairs:
+        return [list(pair) for pair in pairs]
+    return [[plan["metal_component"], plan["plastic_component"]]]
+
+
+def _cohesive_components(plan: dict) -> set[str]:
+    return {member for pair in _effective_cohesive_pairs(plan) for member in pair}
 
 
 def _step_component_names(entries) -> set[str]:
@@ -307,7 +384,7 @@ class ThreeBar:
     def prepare(self, input_path: str, *, metal_component: str, plastic_component: str,
                 output_dir: str | None = None, parameters: dict | None = None, participate: list[str] | None = None,
                 exclude: list[str] | None = None, rename_plastic_to: str | None = None,
-                staged_hm: bool = False) -> dict:
+                staged_hm: bool = False, cohesive_pairs: list[list[str]] | None = None) -> dict:
         source = Path(input_path).expanduser().resolve(strict=True)
         if not source.is_file() or not source.stat().st_size or source.suffix.lower() not in (".hm", ".stp", ".step"):
             raise WorkflowError("input must be a nonempty HM/STEP file")
@@ -322,6 +399,7 @@ class ThreeBar:
         rename = _component_name("" if rename_plastic_to is None else rename_plastic_to, optional=True)
         if metal.casefold() == plastic.casefold() or (rename and rename.casefold() == metal.casefold()):
             raise WorkflowError("distinct metal/plastic component names required")
+        pairs = _cohesive_pairs(cohesive_pairs, metal=metal, plastic=plastic, rename_plastic_to=rename)
         if staged_hm:
             target = source.parent if output_dir is None else Path(output_dir).expanduser().resolve()
             if target != source.parent:
@@ -341,9 +419,16 @@ class ThreeBar:
         excluded = _selected(exclude, "exclude")
         if include is not None and excluded is not None and set(include) & set(excluded):
             raise WorkflowError("participate and exclude conflict")
+        if pairs is not None:
+            pair_members = {member for pair in pairs for member in pair}
+            if include is not None and not (pair_members <= set(include)):
+                raise WorkflowError("cohesive_pairs components must participate")
+            if excluded is not None and (pair_members & set(excluded)):
+                raise WorkflowError("cohesive_pairs components cannot be excluded")
         case = _parameters(parameters)
         plan = {"input_path": str(source), "source_sha256": file_sha256(source), "output_dir": str(target),
-                "metal_component": metal, "plastic_component": plastic, "parameters": case,
+                "metal_component": metal, "plastic_component": plastic, "cohesive_pairs": pairs,
+                "parameters": case,
                 "participate": include, "exclude": excluded, "rename_plastic_to": rename,
                 "staged_hm": staged_hm,
                 "source_components_verified": False, "status": "requires_inspection", "requires_confirmation": True,
@@ -353,8 +438,9 @@ class ThreeBar:
 
     def _validate_plan(self, plan: dict, *, expected_status: str) -> tuple[Path, Path]:
         fields = {"plan_id", "input_path", "source_sha256", "output_dir", "metal_component",
-                  "plastic_component", "parameters", "participate", "exclude", "rename_plastic_to",
-                  "staged_hm", "source_components_verified", "status", "requires_confirmation", "inspection"}
+                  "plastic_component", "cohesive_pairs", "parameters", "participate", "exclude",
+                  "rename_plastic_to", "staged_hm", "source_components_verified", "status",
+                  "requires_confirmation", "inspection"}
         if not isinstance(plan, dict) or set(plan) != fields or plan.get("plan_id") != _token(plan):
             raise WorkflowError("plan changed or invalid")
         if _parameters(plan["parameters"]) != plan["parameters"]:
@@ -364,11 +450,21 @@ class ThreeBar:
                 raise WorkflowError("plan component names must be canonical")
         if plan["metal_component"].casefold() == plan["plastic_component"].casefold() or (plan["rename_plastic_to"] and plan["rename_plastic_to"].casefold() == plan["metal_component"].casefold()):
             raise WorkflowError("distinct metal/plastic component names required")
+        if _cohesive_pairs(plan["cohesive_pairs"], metal=plan["metal_component"],
+                           plastic=plan["plastic_component"],
+                           rename_plastic_to=plan["rename_plastic_to"]) != plan["cohesive_pairs"]:
+            raise WorkflowError("invalid cohesive_pairs")
         for key in ("participate", "exclude"):
             if _selected(plan[key], key) != plan[key]:
                 raise WorkflowError("invalid component selection")
         if plan["participate"] is not None and plan["exclude"] is not None and set(plan["participate"]) & set(plan["exclude"]):
             raise WorkflowError("participate and exclude conflict")
+        if plan["cohesive_pairs"] is not None:
+            pair_members = _cohesive_components(plan)
+            if plan["participate"] is not None and not (pair_members <= set(plan["participate"])):
+                raise WorkflowError("cohesive_pairs components must participate")
+            if plan["exclude"] is not None and (pair_members & set(plan["exclude"])):
+                raise WorkflowError("cohesive_pairs components cannot be excluded")
         if plan.get("status") != expected_status or plan["requires_confirmation"] is not True:
             raise WorkflowError("component selection or plan status invalid")
         if type(plan["source_components_verified"]) is not bool:
@@ -429,7 +525,7 @@ class ThreeBar:
         updated = {k: v for k, v in plan.items() if k != "plan_id"}
         updated["inspection"] = {"components": entries, **_hints(entries, result),
                                  "source_sha256": plan["source_sha256"], "diagnostics_dir": result.get("diagnostics_dir")}
-        if plan["metal_component"] in names and plan["plastic_component"] in names:
+        if _cohesive_components(plan) <= set(names):
             updated["source_components_verified"] = True
             updated["status"] = "ready_to_confirm"
         else:
@@ -535,16 +631,17 @@ class ThreeBar:
             raise WorkflowError("selected component not verified")
         inspection = plan.get("inspection")
         names = [row.get("name") for row in inspection.get("components", [])] if isinstance(inspection, dict) else []
-        if plan["metal_component"] not in names or plan["plastic_component"] not in names:
+        required_cohesive = _cohesive_components(plan)
+        if not (required_cohesive <= set(names)):
             raise WorkflowError("component selection does not match inspection")
         if plan.get("participate") is not None and not set(plan["participate"]) <= set(names):
             raise WorkflowError("participate contains component not found in inspected model")
         if plan.get("exclude") is not None and not set(plan["exclude"]) <= set(names):
             raise WorkflowError("exclude contains component not found in inspected model")
-        if plan.get("participate") is not None and not {plan["metal_component"], plan["plastic_component"]} <= set(plan["participate"]):
-            raise WorkflowError("metal/plastic components must participate")
-        if plan.get("exclude") and {plan["metal_component"], plan["plastic_component"]} & set(plan["exclude"]):
-            raise WorkflowError("metal/plastic components cannot be excluded")
+        if plan.get("participate") is not None and not (required_cohesive <= set(plan["participate"])):
+            raise WorkflowError("metal/plastic and cohesive_pairs components must participate")
+        if plan.get("exclude") and (required_cohesive & set(plan["exclude"])):
+            raise WorkflowError("metal/plastic and cohesive_pairs components cannot be excluded")
         staged_mode = plan["staged_hm"]
         work_dir = None
         previous_inps = []
@@ -578,9 +675,14 @@ class ThreeBar:
         if file_sha256(staged) != file_sha256(staged_source) or file_sha256(source) != plan["source_sha256"]:
             raise WorkflowError("source changed during staging")
         case_parameters = _parameters(plan["parameters"])
+        cohesive_payload = (
+            {"cohesive_pair_masters": [pair[0] for pair in plan["cohesive_pairs"]],
+             "cohesive_pair_slaves": [pair[1] for pair in plan["cohesive_pairs"]]}
+            if plan["cohesive_pairs"] is not None else {}
+        )
         result = self._native("build_case", {**case_parameters, "hm_path": str(staged), "metal_component": plan["metal_component"],
                                               "plastic_component": plan["plastic_component"],
-                                              
+                                              **cohesive_payload,
                                               **({"participate": plan["participate"]} if plan["participate"] is not None else {}),
                                               **({"exclude": plan["exclude"]} if plan["exclude"] is not None else {}),
                                               **({"rename_plastic_to": plan["rename_plastic_to"]} if plan["rename_plastic_to"] else {})})
@@ -599,6 +701,7 @@ class ThreeBar:
             raise WorkflowError("source changed during build")
         exported = self._native("export_inp", {**case_parameters, "copy_path": str(hm), "metal_component": plan["metal_component"],
                                                "plastic_component": plan["plastic_component"],
+                                               **cohesive_payload,
                                                **({"participate": plan["participate"]} if plan["participate"] is not None else {})})
         paths = [Path(f) for f in exported.get("inp_files", [])]
         directions = {direction for path in paths for direction in ("FRONT", "BACK") if "_" + direction + "_" in path.stem.upper()}
@@ -610,13 +713,21 @@ class ThreeBar:
                     "inp_files": [str(p) for p in paths if p.is_file()], "details": exported,
                     **({"recovery_dir": str(work_dir), "previous_inps": previous_inps} if staged_mode else {})}
         from .inp import InpError, validate_export
+        effective_pairs = _effective_cohesive_pairs(plan)
+        if plan["rename_plastic_to"]:
+            effective_pairs = [
+                [plan["rename_plastic_to"] if member == plan["plastic_component"] else member for member in pair]
+                for pair in effective_pairs
+            ]
         inp_validation = {}
         try:
             for path in paths:
                 markers = [direction for direction in ('FRONT','BACK') if '_'+direction+'_' in path.stem.upper()]
                 if len(markers) != 1:
                     raise InpError('Export filename does not identify one direction')
-                inp_validation[str(path)] = validate_export(path,case_parameters,markers[0])
+                inp_validation[str(path)] = validate_export(
+                    path, case_parameters, markers[0], cohesive_pairs=effective_pairs
+                )
         except (InpError,OSError,UnicodeError) as exc:
             return {'status':'failed','check_passed':True,'hm_path':str(hm),'inp_files':[str(p) for p in paths],
                     'details':{'build':result,'export':exported,'inp_validation_error':str(exc)},

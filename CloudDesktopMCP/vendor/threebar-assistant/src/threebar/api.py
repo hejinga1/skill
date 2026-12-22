@@ -19,10 +19,12 @@ def _service(config_path=None):
 def prepare_case(input_path: str, metal_component: str, plastic_component: str,
                  output_dir: str | None = None, parameters: dict | None = None,
                  participate: list[str] | None = None, exclude: list[str] | None = None,
-                 rename_plastic_to: str | None = None, staged_hm: bool = False) -> dict:
+                 rename_plastic_to: str | None = None, staged_hm: bool = False,
+                 cohesive_pairs: list[list[str]] | None = None) -> dict:
     return _service().prepare(input_path, metal_component=metal_component, plastic_component=plastic_component,
                               output_dir=output_dir, parameters=parameters, participate=participate,
-                              exclude=exclude, rename_plastic_to=rename_plastic_to, staged_hm=staged_hm)
+                              exclude=exclude, rename_plastic_to=rename_plastic_to, staged_hm=staged_hm,
+                              cohesive_pairs=cohesive_pairs)
 
 
 def inspect_case(plan: dict) -> dict:

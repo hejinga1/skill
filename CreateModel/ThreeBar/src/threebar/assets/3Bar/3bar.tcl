@@ -46,6 +46,17 @@ if {[file exists $::ThreeRodBend::HypermeshIniPath]} {
 namespace eval ::ThreeRodBend {
 	variable hypermeshpath [string trim $hypermeshpath]
 	variable MassFrequence 1
+	variable CohesiveCriterion "MAXS"
+	variable CohesiveNormalStress 35
+	variable CohesiveShearStress1 35
+	variable CohesiveShearStress2 35
+	variable CohesiveMixedMode "NONE"
+	variable CohesiveFractureEnergy 0.01
+	variable CohesivePower ""
+	variable CohesiveNormalFractureEnergy ""
+	variable CohesiveShearFractureEnergy1 ""
+	variable CohesiveShearFractureEnergy2 ""
+	variable CohesivePairs {}
 	variable Supportminlist [list]
 	variable Supportmaxlist [list]
 	variable LoadSet "跨距"
@@ -784,17 +795,113 @@ proc ::ThreeRodBend::RefreshMidMaterialProperty {compName} {
 	return $materialName
 }
 
+proc ::ThreeRodBend::GetCohesivePairs {} {
+	variable CohesivePairs
+	set raw $CohesivePairs
+	if {[llength $raw] == 0} {
+		set metal ""
+		set plastic ""
+		if {[info exists ::ThreeRodBendStep1::MetalComponent]} {
+			set metal [string trim $::ThreeRodBendStep1::MetalComponent]
+		}
+		if {[info exists ::ThreeRodBendStep1::PlasticComponent]} {
+			set plastic [string trim $::ThreeRodBendStep1::PlasticComponent]
+		}
+		if {$metal eq ""} { set metal [string trim $::ThreeRodBend::AutoMetalComp] }
+		if {$plastic eq ""} { set plastic [string trim $::ThreeRodBend::AutoPlasticComp] }
+		if {$metal eq "" || $plastic eq ""} { return {} }
+		set raw [list [list $metal $plastic]]
+	}
+	set normalized {}
+	set seen [dict create]
+	foreach pair $raw {
+		if {[llength $pair] != 2} {
+			error "COHESIVE 组件配对格式无效：$pair（每项必须包含两个组件名）。"
+		}
+		set a [string trim [lindex $pair 0]]
+		set b [string trim [lindex $pair 1]]
+		if {$a eq "" || $b eq ""} {
+			error "COHESIVE 组件配对包含空组件名。"
+		}
+		if {[string equal -nocase $a $b]} {
+			error "COHESIVE 组件配对两端不能是同一个组件：$a。"
+		}
+		set key [lsort [list [string tolower $a] [string tolower $b]]]
+		if {[dict exists $seen $key]} {
+			error "COHESIVE 组件配对重复：$a / $b。"
+		}
+		dict set seen $key 1
+		lappend normalized [list $a $b]
+	}
+	return $normalized
+}
+
+proc ::ThreeRodBend::GetCohesiveComponentNames {} {
+	set names {}
+	foreach pair [::ThreeRodBend::GetCohesivePairs] {
+		foreach comp $pair {
+			if {[lsearch -exact $names $comp] < 0} {
+				lappend names $comp
+			}
+		}
+	}
+	return $names
+}
+
+proc ::ThreeRodBend::CohesivePairSetSpecs {pairs} {
+	if {[llength $pairs] == 0} { return {} }
+	if {[llength $pairs] == 1} {
+		lassign [lindex $pairs 0] compA compB
+		return [list [list $compA $compB $compA $compB]]
+	}
+	set counts [dict create]
+	set usedNames [dict create]
+	set specs {}
+	foreach pair $pairs {
+		lassign $pair compA compB
+		set sideNames {}
+		foreach comp [list $compA $compB] {
+			set n 0
+			if {[dict exists $counts $comp]} { set n [dict get $counts $comp] }
+			while {1} {
+				set candidate [expr {$n == 0 ? "CSurf_${comp}" : "CSurf_${comp}_${n}"}]
+				incr n
+				if {![dict exists $usedNames $candidate]} {
+					dict set usedNames $candidate 1
+					dict set counts $comp $n
+					lappend sideNames $candidate
+					break
+				}
+			}
+		}
+		lappend specs [list $compA $compB [lindex $sideNames 0] [lindex $sideNames 1]]
+	}
+	return $specs
+}
+
 proc ::ThreeRodBend::GetMidComponentIds {} {
-	set ids {}
+	set candidates {}
+	if {![catch {set cohesiveComps [::ThreeRodBend::GetCohesiveComponentNames]}]} {
+		foreach compName $cohesiveComps {
+			if {$compName ne "" && [lsearch -exact $candidates $compName] < 0} {
+				lappend candidates $compName
+			}
+		}
+	}
 	foreach compName [list $::ThreeRodBend::AutoMetalComp $::ThreeRodBend::AutoPlasticComp] {
-		if {$compName eq ""} { continue }
+		if {$compName ne "" && [lsearch -exact $candidates $compName] < 0} {
+			lappend candidates $compName
+		}
+	}
+	set ids {}
+	foreach compName $candidates {
 		set compId ""
 		if {![catch {set compId [hm_getvalue comps name=$compName dataname=id]}] &&
 			$compId ne "" && $compId != 0 && [lsearch -exact $ids $compId] < 0} {
 			lappend ids $compId
 		}
 	}
-	if {[llength $ids] == 2} { return $ids }
+	if {[llength $ids] >= 2} { return $ids }
 
 	set ids {}
 	*createmark comps 1 all
@@ -970,130 +1077,185 @@ proc ::ThreeRodBend::ClearGeneralContactSurfaceReferences {} {
 	}
 }
 
-proc ::ThreeRodBend::EnsureMidSurfaceSets {metalName plasticName} {
-	set metalId [::ThreeRodBend::GetComponentId $metalName]
-	set plasticId [::ThreeRodBend::GetComponentId $plasticName]
-	if {$metalId == $plasticId} {
-		error "金属中框和塑胶中框不能是同一个组件。"
+proc ::ThreeRodBend::EnsureCohesiveSurfaceSets {pairs} {
+	if {[llength $pairs] == 0} {
+		error "创建 COHESIVE 接触面需要至少一对组件。"
 	}
-
-	*createmark sets 1 $metalName
-	set currentMetalSetIds [hm_getmark sets 1]
-	*createmark sets 1 $plasticName
-	set currentPlasticSetIds [hm_getmark sets 1]
-
-	if {[llength $currentMetalSetIds] == 1 &&
-		[llength $currentPlasticSetIds] == 1 &&
-		[::ThreeRodBend::IsSurfaceSegmentSet [lindex $currentMetalSetIds 0]] &&
-		[::ThreeRodBend::IsSurfaceSegmentSet [lindex $currentPlasticSetIds 0]]} {
-		return [list \
-			[lindex $currentMetalSetIds 0] \
-			[lindex $currentPlasticSetIds 0]]
-	}
-
-	set beforeTieIds [::ThreeRodBend::GetAllTieIds]
-	*clearmarkall 1 2
-	*createmark components 2 $metalId $plasticId
-	*detectandcreateface2facecontacts components 2 \
-		$::ThreeRodBend::AutoTieTolerance 30 0 1 0 1 0 0 0 0 0 0 0 0 1 0 0 0
-
-	set newTieIds {}
-	foreach tieId [::ThreeRodBend::GetAllTieIds] {
-		if {[lsearch -exact $beforeTieIds $tieId] == -1} {
-			lappend newTieIds $tieId
+	set specs [::ThreeRodBend::CohesivePairSetSpecs $pairs]
+	foreach spec $specs {
+		lassign $spec compA compB setNameA setNameB
+		set idA [::ThreeRodBend::GetComponentId $compA]
+		set idB [::ThreeRodBend::GetComponentId $compB]
+		if {$idA == $idB} {
+			error "COHESIVE 配对两端不能是同一个组件：$compA。"
 		}
 	}
-	if {[llength $newTieIds] == 0} {
-		error "未能在金属中框 '$metalName' 与塑胶中框 '$plasticName' 之间检测到接触面。"
+
+	# 如果全部目标 Surface Segment 集合已唯一存在且有效，直接复用。
+	set existingPairs {}
+	set allReusable 1
+	foreach spec $specs {
+		lassign $spec compA compB setNameA setNameB
+		*createmark sets 1 $setNameA
+		set idsA [hm_getmark sets 1]
+		*createmark sets 1 $setNameB
+		set idsB [hm_getmark sets 1]
+		if {[llength $idsA] == 1 && [llength $idsB] == 1 &&
+			[::ThreeRodBend::IsSurfaceSegmentSet [lindex $idsA 0]] &&
+			[::ThreeRodBend::IsSurfaceSegmentSet [lindex $idsB 0]]} {
+			lappend existingPairs [list [lindex $idsA 0] [lindex $idsB 0]]
+		} else {
+			set allReusable 0
+			break
+		}
+	}
+	if {$allReusable && [llength $existingPairs] == [llength $specs]} {
+		return $existingPairs
 	}
 
-	set metalSurfaceSetId ""
-	set plasticSurfaceSetId ""
-	set generatedSetIds {}
-	foreach tieId $newTieIds {
-		set masterSetId ""
-		set slaveSetId ""
-		if {[catch {
-			set masterSetId [hm_getvalue group id=$tieId dataname=masterentityids]
-			set slaveSetId [hm_getvalue group id=$tieId dataname=slaveentityids]
-		}] || $masterSetId eq "" || $slaveSetId eq ""} {
-			continue
-		}
-		lappend generatedSetIds $masterSetId $slaveSetId
-
-		set masterSetName ""
-		set slaveSetName ""
-		if {[catch {
-			set masterSetName [hm_getvalue sets id=$masterSetId dataname=name]
-			set slaveSetName [hm_getvalue sets id=$slaveSetId dataname=name]
-		}]} {
-			continue
-		}
-
-		if {[::ThreeRodBend::SurfaceSegmentMatchesComponent \
-				$masterSetName $metalName] &&
-			[::ThreeRodBend::SurfaceSegmentMatchesComponent \
-				$slaveSetName $plasticName]} {
-			if {$metalSurfaceSetId eq "" && $plasticSurfaceSetId eq ""} {
-				set metalSurfaceSetId $masterSetId
-				set plasticSurfaceSetId $slaveSetId
-			}
-			continue
-		}
-		if {[::ThreeRodBend::SurfaceSegmentMatchesComponent \
-				$masterSetName $plasticName] &&
-			[::ThreeRodBend::SurfaceSegmentMatchesComponent \
-				$slaveSetName $metalName]} {
-			if {$metalSurfaceSetId eq "" && $plasticSurfaceSetId eq ""} {
-				set metalSurfaceSetId $slaveSetId
-				set plasticSurfaceSetId $masterSetId
+	# 保护非 SURFACE_ELEMENT 同名集合，防止误删用户或工况集合。
+	set targetNames {}
+	foreach spec $specs {
+		lassign $spec compA compB setNameA setNameB
+		lappend targetNames $setNameA $setNameB
+	}
+	foreach targetName $targetNames {
+		*createmark sets 1 $targetName
+		foreach existingId [hm_getmark sets 1] {
+			set existingCard ""
+			catch {set existingCard [string trim [hm_getvalue sets id=$existingId dataname=cardimage]]}
+			if {$existingCard ne "" && $existingCard ne "SURFACE_ELEMENT"} {
+				error "目标 COHESIVE 表面集合名 '$targetName' (ID=$existingId) 已存在且 cardimage 为 '$existingCard'，拒绝覆盖。"
 			}
 		}
 	}
 
-	# 这里只借用自动检测生成 Surface Segment，临时 Tie 不属于中框 COHESIVE。
-	*createmark groups 1 {*}$newTieIds
-	*deletemark groups 1
+	set staged {}
+	set stagedTempIds {}
+	set token "[pid]_[clock clicks]"
+	set pairIdx 0
+	if {[catch {
+		foreach spec $specs {
+			lassign $spec compA compB setNameA setNameB
+			set idA [::ThreeRodBend::GetComponentId $compA]
+			set idB [::ThreeRodBend::GetComponentId $compB]
+			set beforeTieIds [::ThreeRodBend::GetAllTieIds]
+			*clearmarkall 1 2
+			*createmark components 2 $idA $idB
+			*detectandcreateface2facecontacts components 2 \
+				$::ThreeRodBend::AutoTieTolerance 30 0 1 0 1 0 0 0 0 0 0 0 0 1 0 0 0
 
-	if {$metalSurfaceSetId eq "" || $plasticSurfaceSetId eq ""} {
-		::ThreeRodBend::DeleteGeneratedSurfaceSets $generatedSetIds
-		error "已生成中框接触面，但无法区分金属侧与塑胶侧的 Surface Segment。"
+			set newTieIds {}
+			foreach tieId [::ThreeRodBend::GetAllTieIds] {
+				if {[lsearch -exact $beforeTieIds $tieId] == -1} {
+					lappend newTieIds $tieId
+				}
+			}
+			if {[llength $newTieIds] == 0} {
+				error "未能在组件 '$compA' 与 '$compB' 之间检测到接触面。"
+			}
+
+			set setIdA ""
+			set setIdB ""
+			set generatedSetIds {}
+			foreach tieId $newTieIds {
+				set masterSetId ""
+				set slaveSetId ""
+				if {[catch {
+					set masterSetId [hm_getvalue group id=$tieId dataname=masterentityids]
+					set slaveSetId [hm_getvalue group id=$tieId dataname=slaveentityids]
+				}] || $masterSetId eq "" || $slaveSetId eq ""} {
+					continue
+				}
+				lappend generatedSetIds $masterSetId $slaveSetId
+
+				set masterSetName ""
+				set slaveSetName ""
+				if {[catch {
+					set masterSetName [hm_getvalue sets id=$masterSetId dataname=name]
+					set slaveSetName [hm_getvalue sets id=$slaveSetId dataname=name]
+				}]} {
+					continue
+				}
+				if {[::ThreeRodBend::SurfaceSegmentMatchesComponent $masterSetName $compA] &&
+					[::ThreeRodBend::SurfaceSegmentMatchesComponent $slaveSetName $compB]} {
+					if {$setIdA eq "" && $setIdB eq ""} {
+						set setIdA $masterSetId
+						set setIdB $slaveSetId
+					}
+					continue
+				}
+				if {[::ThreeRodBend::SurfaceSegmentMatchesComponent $masterSetName $compB] &&
+					[::ThreeRodBend::SurfaceSegmentMatchesComponent $slaveSetName $compA]} {
+					if {$setIdA eq "" && $setIdB eq ""} {
+						set setIdA $slaveSetId
+						set setIdB $masterSetId
+					}
+				}
+			}
+
+			*createmark groups 1 {*}$newTieIds
+			*deletemark groups 1
+
+			if {$setIdA eq "" || $setIdB eq ""} {
+				::ThreeRodBend::DeleteGeneratedSurfaceSets $generatedSetIds
+				error "已生成组件 '$compA' 与 '$compB' 的接触面，但无法区分两侧的 Surface Segment。"
+			}
+			::ThreeRodBend::DeleteGeneratedSurfaceSets $generatedSetIds [list $setIdA $setIdB]
+			*setvalue sets id=$setIdA name="__THREEBAR_COH_${token}_${pairIdx}_A"
+			*setvalue sets id=$setIdB name="__THREEBAR_COH_${token}_${pairIdx}_B"
+			lappend stagedTempIds $setIdA $setIdB
+			lappend staged [list $setIdA $setIdB $setNameA $setNameB]
+			incr pairIdx
+		}
+	} errMsg errOpts]} {
+		if {[llength $stagedTempIds] > 0} {
+			catch {
+				*createmark sets 1 {*}$stagedTempIds
+				*deletemark sets 1
+			}
+		}
+		return -options $errOpts $errMsg
 	}
 
-	# 旧版 support=-1 组件集合可能仍被 General_CONTACT 引用，先清除旧引用再替换。
 	::ThreeRodBend::ClearGeneralContactSurfaceReferences
-	set oldSetIds [concat $currentMetalSetIds $currentPlasticSetIds]
-	set oldSetIds [lsort -integer -unique $oldSetIds]
 	set oldSetIdsToDelete {}
-	foreach oldSetId $oldSetIds {
-		if {$oldSetId != $metalSurfaceSetId &&
-			$oldSetId != $plasticSurfaceSetId} {
-			lappend oldSetIdsToDelete $oldSetId
+	foreach targetName $targetNames {
+		*createmark sets 1 $targetName
+		foreach oldSetId [hm_getmark sets 1] {
+			if {[lsearch -exact $stagedTempIds $oldSetId] < 0} {
+				lappend oldSetIdsToDelete $oldSetId
+			}
 		}
 	}
+	set oldSetIdsToDelete [lsort -integer -unique $oldSetIdsToDelete]
 	if {[llength $oldSetIdsToDelete] > 0} {
 		*createmark sets 1 {*}$oldSetIdsToDelete
 		*deletemark sets 1
 	}
 
-	foreach setInfo [list \
-		[list $metalSurfaceSetId $metalName] \
-		[list $plasticSurfaceSetId $plasticName]] {
-		lassign $setInfo setId targetName
-		set currentName [hm_getvalue sets id=$setId dataname=name]
-		if {$currentName ne $targetName} {
-			*setvalue sets id=$setId name=$targetName
+	set resultPairs {}
+	foreach item $staged {
+		lassign $item setIdA setIdB setNameA setNameB
+		foreach setInfo [list [list $setIdA $setNameA] [list $setIdB $setNameB]] {
+			lassign $setInfo setId targetName
+			set currentName [hm_getvalue sets id=$setId dataname=name]
+			if {$currentName ne $targetName} {
+				*setvalue sets id=$setId name=$targetName
+			}
+			*setvalue sets id=$setId cardimage="SURFACE_ELEMENT"
+			*setvalue sets id=$setId support=1
+			if {![::ThreeRodBend::IsSurfaceSegmentSet $setId]} {
+				error "COHESIVE 表面集合 '$targetName' 未能转换为有效的 Surface Segment。"
+			}
 		}
-		*setvalue sets id=$setId cardimage="SURFACE_ELEMENT"
-		*setvalue sets id=$setId support=1
-		if {![::ThreeRodBend::IsSurfaceSegmentSet $setId]} {
-			error "中框 Set '$targetName' 未能转换为有效的 Surface Segment。"
-		}
+		lappend resultPairs [list $setIdA $setIdB]
 	}
+	return $resultPairs
+}
 
-	::ThreeRodBend::DeleteGeneratedSurfaceSets \
-		$generatedSetIds [list $metalSurfaceSetId $plasticSurfaceSetId]
-	return [list $metalSurfaceSetId $plasticSurfaceSetId]
+proc ::ThreeRodBend::EnsureMidSurfaceSets {metalName plasticName} {
+	return [lindex [::ThreeRodBend::EnsureCohesiveSurfaceSets [list [list $metalName $plasticName]]] 0]
 }
 
 proc ::ThreeRodBend::EnsureMidSurfaceSet {compName} {
@@ -1194,22 +1356,128 @@ proc ::ThreeRodBend::EnsureCaseEntity {entity name cardImage} {
 	return $id
 }
 
+proc ::ThreeRodBend::CohesiveConfig {} {
+	set criterion [string toupper [string trim $::ThreeRodBend::CohesiveCriterion]]
+	switch -- $criterion {
+		"MAXS"  { set criterionCode 1 }
+		"QUADS" { set criterionCode 3 }
+		default { error "不支持的 COHESIVE 损伤起始准则：$criterion（仅支持 MAXS / QUADS）。" }
+	}
+	set tn [::ThreeRodBend::RequirePositiveNumber "COHESIVE 法向起始应力" $::ThreeRodBend::CohesiveNormalStress]
+	set ts1 [::ThreeRodBend::RequirePositiveNumber "COHESIVE 切向1起始应力" $::ThreeRodBend::CohesiveShearStress1]
+	set ts2 [::ThreeRodBend::RequirePositiveNumber "COHESIVE 切向2起始应力" $::ThreeRodBend::CohesiveShearStress2]
+	set mixedMode [string toupper [string trim $::ThreeRodBend::CohesiveMixedMode]]
+	if {$mixedMode eq ""} { set mixedMode "NONE" }
+	if {$mixedMode ni [list "NONE" "BK" "POWER LAW"]} {
+		error "不支持的 COHESIVE 混合模式：$mixedMode（仅支持 NONE / BK / POWER LAW）。"
+	}
+	set cfg [dict create \
+		criterion $criterion \
+		criterion_code $criterionCode \
+		normal_stress $tn \
+		shear_stress_1 $ts1 \
+		shear_stress_2 $ts2 \
+		mixed_mode $mixedMode]
+	if {$mixedMode eq "NONE"} {
+		set energy [::ThreeRodBend::RequirePositiveNumber "COHESIVE 断裂能" $::ThreeRodBend::CohesiveFractureEnergy]
+		dict set cfg fracture_energy $energy
+	} else {
+		set power [::ThreeRodBend::RequirePositiveNumber "COHESIVE 混合模式指数 POWER" $::ThreeRodBend::CohesivePower]
+		set g1c [::ThreeRodBend::RequirePositiveNumber "COHESIVE 法向临界断裂能" $::ThreeRodBend::CohesiveNormalFractureEnergy]
+		set g2c [::ThreeRodBend::RequirePositiveNumber "COHESIVE 切向1临界断裂能" $::ThreeRodBend::CohesiveShearFractureEnergy1]
+		set g3c [::ThreeRodBend::RequirePositiveNumber "COHESIVE 切向2临界断裂能" $::ThreeRodBend::CohesiveShearFractureEnergy2]
+		dict set cfg power $power
+		dict set cfg normal_fracture_energy $g1c
+		dict set cfg shear_fracture_energy_1 $g2c
+		dict set cfg shear_fracture_energy_2 $g3c
+	}
+	return $cfg
+}
+
+proc ::ThreeRodBend::CohesiveExpectedAttributes {} {
+	set cfg [::ThreeRodBend::CohesiveConfig]
+	set expected [list cardimage SURFACE_INTERACTION 2917 1 4750 1 4751 [dict get $cfg criterion_code]]
+	if {[dict get $cfg criterion] eq "MAXS"} {
+		lappend expected \
+			4754 1 \
+			4755 [dict get $cfg normal_stress] \
+			4756 [dict get $cfg shear_stress_1] \
+			4757 [dict get $cfg shear_stress_2]
+	} else {
+		lappend expected \
+			4765 1 \
+			4766 [dict get $cfg normal_stress] \
+			4767 [dict get $cfg shear_stress_1] \
+			4768 [dict get $cfg shear_stress_2]
+	}
+	lappend expected 4775 1 4776 "ENERGY"
+	if {[dict get $cfg mixed_mode] eq "NONE"} {
+		lappend expected \
+			4777 0 \
+			4781 0 \
+			4791 1 \
+			4792 [dict get $cfg fracture_energy]
+	} else {
+		lappend expected \
+			4777 1 \
+			4778 [dict get $cfg mixed_mode] \
+			4781 1 \
+			4782 [dict get $cfg power] \
+			4838 1 \
+			4839 [dict get $cfg normal_fracture_energy] \
+			4840 [dict get $cfg shear_fracture_energy_1] \
+			4841 [dict get $cfg shear_fracture_energy_2]
+	}
+	return $expected
+}
+
 proc ::ThreeRodBend::EnsureCohesiveInteraction {} {
+	set cfg [::ThreeRodBend::CohesiveConfig]
 	set cohesiveId [::ThreeRodBend::EnsureCaseEntity groups COHESIVE SURFACE_INTERACTION]
 
 	*setvalue groups id=$cohesiveId STATUS=2 2917=1
 	*setvalue groups id=$cohesiveId STATUS=2 2940=0
 	*setvalue groups id=$cohesiveId STATUS=2 4750=1
-	*setvalue groups id=$cohesiveId STATUS=2 4751=1
+	*setvalue groups id=$cohesiveId STATUS=2 4751=[dict get $cfg criterion_code]
 	*setvalue groups id=$cohesiveId STATUS=2 4752=0
-	*setvalue groups id=$cohesiveId STATUS=0 4754=1
-	*setvalue groups id=$cohesiveId STATUS=2 4755=35
-	*setvalue groups id=$cohesiveId STATUS=2 4756=35
-	*setvalue groups id=$cohesiveId STATUS=2 4757=35
+	if {[dict get $cfg criterion] eq "MAXS"} {
+		*setvalue groups id=$cohesiveId STATUS=0 4765=0
+		*setvalue groups id=$cohesiveId STATUS=0 4754=1
+		*setvalue groups id=$cohesiveId STATUS=2 4755=[dict get $cfg normal_stress]
+		*setvalue groups id=$cohesiveId STATUS=2 4756=[dict get $cfg shear_stress_1]
+		*setvalue groups id=$cohesiveId STATUS=2 4757=[dict get $cfg shear_stress_2]
+	} else {
+		*setvalue groups id=$cohesiveId STATUS=0 4754=0
+		*setvalue groups id=$cohesiveId STATUS=0 4765=1
+		*setvalue groups id=$cohesiveId STATUS=2 4766=[dict get $cfg normal_stress]
+		*setvalue groups id=$cohesiveId STATUS=2 4767=[dict get $cfg shear_stress_1]
+		*setvalue groups id=$cohesiveId STATUS=2 4768=[dict get $cfg shear_stress_2]
+	}
+
 	*setvalue groups id=$cohesiveId STATUS=2 4775=1
 	*setvalue groups id=$cohesiveId STATUS=2 4776="ENERGY"
-	*setvalue groups id=$cohesiveId STATUS=0 4791=1
-	*setvalue groups id=$cohesiveId STATUS=2 4792=0.01
+	*setvalue groups id=$cohesiveId STATUS=2 4779=0
+	*setvalue groups id=$cohesiveId STATUS=2 4783=0
+	*setvalue groups id=$cohesiveId STATUS=2 4785=0
+	*setvalue groups id=$cohesiveId STATUS=2 3856=0
+	*setvalue groups id=$cohesiveId STATUS=2 3690=0
+	if {[dict get $cfg mixed_mode] eq "NONE"} {
+		*setvalue groups id=$cohesiveId STATUS=2 4777=0
+		*setvalue groups id=$cohesiveId STATUS=2 4781=0
+		*setvalue groups id=$cohesiveId STATUS=0 4838=0
+		*setvalue groups id=$cohesiveId STATUS=0 4791=1
+		*setvalue groups id=$cohesiveId STATUS=2 4792=[dict get $cfg fracture_energy]
+	} else {
+		*setvalue groups id=$cohesiveId STATUS=2 4777=1
+		*setvalue groups id=$cohesiveId STATUS=2 4778=[dict get $cfg mixed_mode]
+		*setvalue groups id=$cohesiveId STATUS=2 4781=1
+		*setvalue groups id=$cohesiveId STATUS=2 4782=[dict get $cfg power]
+		*setvalue groups id=$cohesiveId STATUS=0 4791=0
+		*setvalue groups id=$cohesiveId STATUS=0 4838=1
+		*setvalue groups id=$cohesiveId STATUS=2 4839=[dict get $cfg normal_fracture_energy]
+		*setvalue groups id=$cohesiveId STATUS=2 4840=[dict get $cfg shear_fracture_energy_1]
+		*setvalue groups id=$cohesiveId STATUS=2 4841=[dict get $cfg shear_fracture_energy_2]
+	}
 	return $cohesiveId
 }
 
@@ -1648,7 +1916,7 @@ proc ::ThreeRodBend::CreateFieldOutput_MID {timeinterval {bindToStep 1}} {
 		
 		set MID [::ThreeRodBend::GetMidComponentIds]
 		
-		if {[llength $MID] == 2} {
+		if {[llength $MID] >= 2} {
 			*setvalue sets id=$midsetid ids={comps {*}$MID}
 		} else {
 		}
@@ -1660,7 +1928,7 @@ proc ::ThreeRodBend::CreateFieldOutput_MID {timeinterval {bindToStep 1}} {
 		
 		set MID [::ThreeRodBend::GetMidComponentIds]
 		
-		if {[llength $MID] == 2} {
+		if {[llength $MID] >= 2} {
 			*setvalue sets id=$midsetid ids={comps {*}$MID}
 		} else {
 		}
@@ -2426,6 +2694,20 @@ proc ::ThreeRodBend::RefreshRodCaseSettings {{refreshReferenceNodes 0}} {
 }
 
 proc ::ThreeRodBend::CreateGeneralContact {{metalSurfaceSetId ""} {plasticSurfaceSetId ""} {cohesiveGroupId ""}} {
+	set configureCohesive [expr {
+		$metalSurfaceSetId ne "" || $plasticSurfaceSetId ne "" || $cohesiveGroupId ne ""
+	}]
+	if {$configureCohesive} {
+		if {$metalSurfaceSetId eq "" || $plasticSurfaceSetId eq "" || $cohesiveGroupId eq ""} {
+			error "配置 General_CONTACT 的 COHESIVE 接触时，金属 Set、塑胶 Set 和 COHESIVE Group ID 缺一不可。"
+		}
+		return [::ThreeRodBend::CreateGeneralContactPairs \
+			[list [list $metalSurfaceSetId $plasticSurfaceSetId]] $cohesiveGroupId]
+	}
+	return [::ThreeRodBend::CreateGeneralContactPairs {} ""]
+}
+
+proc ::ThreeRodBend::CreateGeneralContactPairs {surfacePairs cohesiveGroupId} {
 	::ThreeRodBend::FindCaseEntity groups General_CONTACT General_CONTACT
 	::ThreeRodBend::FindCaseEntity groups Friction_001 SURFACE_INTERACTION
 
@@ -2607,20 +2889,30 @@ proc ::ThreeRodBend::CreateGeneralContact {{metalSurfaceSetId ""} {plasticSurfac
 	*setvalue groups id=$General_CONTACTid STATUS=2 4577=1
 	*setvalue groups id=$General_CONTACTid STATUS=2 1973=1
 
-	set configureCohesive [expr {
-		$metalSurfaceSetId ne "" || $plasticSurfaceSetId ne "" || $cohesiveGroupId ne ""
-	}]
+	set configureCohesive [expr {[llength $surfacePairs] > 0 || $cohesiveGroupId ne ""}]
 	if {$configureCohesive} {
-		if {$metalSurfaceSetId eq "" || $plasticSurfaceSetId eq "" || $cohesiveGroupId eq ""} {
-			error "配置 General_CONTACT 的 COHESIVE 接触时，金属 Set、塑胶 Set 和 COHESIVE Group ID 缺一不可。"
+		if {[llength $surfacePairs] == 0 || $cohesiveGroupId eq ""} {
+			error "配置 General_CONTACT 的 COHESIVE 接触时，接触面配对列表和 COHESIVE Group ID 缺一不可。"
 		}
 		if {![info exists Fricition_001id] || $Fricition_001id eq ""} {
 			error "未能取得 Friction_001 的 Group ID。"
 		}
-		*setvalue groups id=$General_CONTACTid STATUS=2 1974=2
-		*setvalue groups id=$General_CONTACTid STATUS=2 1975={sets 0 $metalSurfaceSetId}
-		*setvalue groups id=$General_CONTACTid STATUS=2 1976={sets 0 $plasticSurfaceSetId}
-		*setvalue groups id=$General_CONTACTid STATUS=2 1977={groups $Fricition_001id $cohesiveGroupId}
+		set masterIds [list 0]
+		set slaveIds [list 0]
+		set interactionIds [list $Fricition_001id]
+		foreach pair $surfacePairs {
+			lassign $pair setA setB
+			if {$setA eq "" || $setB eq ""} {
+				error "配置 General_CONTACT 的 COHESIVE 接触时，表面 Set ID 不能为空。"
+			}
+			lappend masterIds $setA
+			lappend slaveIds $setB
+			lappend interactionIds $cohesiveGroupId
+		}
+		*setvalue groups id=$General_CONTACTid STATUS=2 1974=[expr {1 + [llength $surfacePairs]}]
+		*setvalue groups id=$General_CONTACTid STATUS=2 1975={sets [join $masterIds " "]}
+		*setvalue groups id=$General_CONTACTid STATUS=2 1976={sets [join $slaveIds " "]}
+		*setvalue groups id=$General_CONTACTid STATUS=2 1977={groups [join $interactionIds " "]}
 	}
 	return $General_CONTACTid
 }

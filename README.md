@@ -14,7 +14,7 @@
 | [ScrewMesh](Mesh/ScrewMesh/README.md) | 0.1.0 | `screwmesh`；螺丝 Hex8 与可选结构 Tet 流程 | 未完成真实端到端验收；SimLab 路径未验收 |
 | [PCBMesh](Mesh/PCBMesh/README.md) | 0.2.0 | `pcbmesh`；PCB/芯片/焊锡网格与阶段恢复 | 历史基础流程有记录；恢复路径未实机验收 |
 | [FPCMesh](Mesh/FPCMesh/README.md) | 0.1.0 | `fpcmesh`；FPC 薄壁件 Hex8 网格 | 未完成真实端到端验收 |
-| [ThreeBar](CreateModel/ThreeBar/README.md) | 0.3.9 | `threebar-assistant`；三杆弯建模与双 INP 导出 | 未完成真实端到端验收 |
+| [ThreeBar](CreateModel/ThreeBar/README.md) | 0.3.10 | `threebar-assistant`；三杆弯建模与双 INP 导出 | 未完成真实端到端验收（COHESIVE 写入/检查/导出已在 HyperMesh 2020 `hmbatch` 验证） |
 | [HPCBridge](HPC/HPCBridge/README.md) | 0.2.1 | `hpcbridge`；通用 Slurm 提交、恢复、监控 | 已完成真实 SSH/Slurm 提交冒烟；求解结果未验收 |
 | [StiffnessPost](PostProcess/StiffnessPost/README.md) | 0.1.2 | `stiffness-post`；ODB 数值、导出、动画/PPT | 未完成真实 ODB/Office 验收 |
 | [HyperMeshExpert](HyperMeshExpert/README.md) | 0.4.0.dev0 | `hypermesh-expert`；受控 HyperMesh API 检索与原生作业 | 离线/夹具验证，未完成端到端验收 |
@@ -50,5 +50,5 @@
 - 缺失的 SKILL/接入指南已登记到相关包配置。
 - 源码当前按根仓库统一跟踪；`CreateModel/ThreeBar`、`Geo_Clean`、`Mesh/TetMesh` 的旧嵌套 Git 元数据已移出，旧备份已按所有者要求删除。各已登记工程项目的 `.gitlab-ci.yml`、`scripts/ci_verify.py`、`scripts/installed_probe.py`和`docs/GITLAB.md`仍按可独立交付设计，不依赖本根目录执行。测试套件已移除；CI只检查源码元数据、构建并隔离安装验证wheel/sdist，报告明确记录 `tests=not_run_removed`，不产出JUnit，也不表示单元测试通过。只保留通过交付检查的产物，不自动发布。
 - 新分发包仍需在实际GitLab Runner构建及隔离验证；本地源码检查不能冒充远程流水线已成功。
-- CloudDesktopMCP 的 vendor ThreeBar 已同步到 0.3.9，但真实云桌面端到端仍未验收。
+- CloudDesktopMCP 的 vendor ThreeBar 已同步到 0.3.10，但真实云桌面端到端仍未验收。
 - 仓库地址、可见性、LICENSE/NOTICE、真实模型/集群验收由所有者明确决定。GlassMesh、HPCBridge、StiffnessPost、EnvelopeMesh、ScrewMesh、FPCMesh、HyperMeshExpert 的授权仍是发布阻塞点。未自动提交、上传、修改许可证或运行生产计算。

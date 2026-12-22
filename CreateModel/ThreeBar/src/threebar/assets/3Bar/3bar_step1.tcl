@@ -2376,7 +2376,15 @@ proc ::ThreeRodBendCheck::CheckGeneralContactFriction {gid} {
     if {[catch {
         set frictionId [::ThreeRodBendCheck::CaseEntityId groups Friction_001 SURFACE_INTERACTION]
         set count [::ThreeRodBendCheck::ReadParameter groups $gid 1974 General_CONTACT]
-        if {$count ne "1" && $count ne "2"} { error "General_CONTACT 参数 1974 不一致（实际：$count，预设：1 或 2）" }
+        set expectedPairCount 1
+        if {[llength [info commands ::ThreeRodBend::GetCohesivePairs]] > 0} {
+            set pairs [::ThreeRodBend::GetCohesivePairs]
+            if {[llength $pairs] > 0} { set expectedPairCount [llength $pairs] }
+        }
+        set expectedWithCohesive [expr {1 + $expectedPairCount}]
+        if {$count != 1 && $count != $expectedWithCohesive} {
+            error "General_CONTACT 参数 1974 不一致（实际：$count，预设：1 或 $expectedWithCohesive）"
+        }
         foreach attr {1975 1976 1977} {
             set rows($attr) [::ThreeRodBendCheck::ReadParameter groups $gid $attr General_CONTACT]
             if {[llength $rows($attr)] != $count} { error "General_CONTACT 参数 $attr 行数不一致" }
@@ -2409,9 +2417,12 @@ proc ::ThreeRodBendCheck::CheckConnections {} {
         lappend issues $message
     } elseif {[llength $ids] > 0} {
         set gid [lindex $ids 0]
-        foreach m [::ThreeRodBendCheck::GroupParamIssues COHESIVE $gid \
-            {cardimage SURFACE_INTERACTION 2917 1 4750 1 4751 1 4755 35 4756 35 4757 35 4775 1 4776 "ENERGY" 4792 0.01}] {
-            lappend issues $m
+        if {[catch {set cohesiveExpected [::ThreeRodBend::CohesiveExpectedAttributes]} message]} {
+            lappend issues "COHESIVE 预设参数无效：$message"
+        } else {
+            foreach m [::ThreeRodBendCheck::GroupParamIssues COHESIVE $gid $cohesiveExpected] {
+                lappend issues $m
+            }
         }
     } elseif {!$ignoreMissingMid} {
         lappend issues "未检测到\"COHESIVE\"的连接（金属中框与塑胶中框）连接"
@@ -2449,12 +2460,17 @@ proc ::ThreeRodBendCheck::CheckConnections {} {
         lappend issues "检测到多个类型为 General_CONTACT 的groups"
     } elseif {$gcCount == 1} {
         lappend issues {*}[::ThreeRodBendCheck::CheckGeneralContactParameters $gcId]
-        if {[catch {set row [::ThreeRodBendStep1::GetMidCohesiveConnectionRow 1]} message]} {
+        set expectedPairCount 1
+        if {[llength [info commands ::ThreeRodBend::GetCohesivePairs]] > 0} {
+            set pairs [::ThreeRodBend::GetCohesivePairs]
+            if {[llength $pairs] > 0} { set expectedPairCount [llength $pairs] }
+        }
+        if {[catch {set rows [::ThreeRodBendStep1::GetMidCohesiveConnectionRows 1]} message]} {
             lappend issues $message
-        } elseif {[llength $row] == 4} {
+        } elseif {[llength $rows] == $expectedPairCount && $expectedPairCount > 0} {
             set midCohesiveConfigured 1
         } elseif {!$ignoreMissingMid} {
-            lappend issues "General_CONTACT 中未正确设置金属/塑胶中框的 COHESIVE 连接"
+            lappend issues "General_CONTACT 中未正确设置中框的 COHESIVE 连接（已匹配 [llength $rows]/$expectedPairCount 对）"
         }
     } else {
         lappend issues "未检测到 General_CONTACT 通用接触"
@@ -2466,7 +2482,7 @@ proc ::ThreeRodBendCheck::CheckConnections {} {
     }
 
     # -- 小项 6：组件间的 Tie 连接
-    # 二次判断：金属/塑胶中框之间靠 COHESIVE 连接，不要求 Tie；
+    # 二次判断：金属/塑胶中框及显式 COHESIVE 配对组件靠 COHESIVE 连接，不要求 Tie；
     # 但 COHESIVE 未建立时仍需提示缺失。
     set tiedComps {}
     set seenTiePairs [dict create]
@@ -2487,12 +2503,28 @@ proc ::ThreeRodBendCheck::CheckConnections {} {
             lappend tiedComps [lindex $pair 1]
         }
     }
-    # 中框组件：优先取界面指定的金属/塑胶中框（未指定时为空）；
+    # 中框组件：优先取界面指定的金属/塑胶中框及全部 COHESIVE 配对组件；
     # 同时按命名约定 MID-METAL-* / MID-PLASTIC-* 识别，使直接检查已有模型时也能匹配。
     set midFrameComps {}
     foreach roleName [list [string trim $::ThreeRodBendStep1::MetalComponent] \
                            [string trim $::ThreeRodBendStep1::PlasticComponent]] {
-        if {$roleName ne ""} { lappend midFrameComps $roleName }
+        if {$roleName ne "" && [lsearch -exact $midFrameComps $roleName] < 0} { lappend midFrameComps $roleName }
+    }
+    if {[llength [info commands ::ThreeRodBend::GetCohesiveComponentNames]] > 0} {
+        if {![catch {set cohesiveNames [::ThreeRodBend::GetCohesiveComponentNames]}]} {
+            foreach roleName $cohesiveNames {
+                if {$roleName ne "" && [lsearch -exact $midFrameComps $roleName] < 0} { lappend midFrameComps $roleName }
+            }
+        }
+    }
+    if {[llength [info commands ::ThreeRodBend::GetCohesiveComponentNames]] > 0} {
+        if {![catch {set cohesiveNames [::ThreeRodBend::GetCohesiveComponentNames]}]} {
+            foreach roleName $cohesiveNames {
+                if {$roleName ne "" && [lsearch -exact $midFrameComps $roleName] < 0} {
+                    lappend midFrameComps $roleName
+                }
+            }
+        }
     }
     set componentNames {}
     if {[catch {set compIds [::ThreeRodBendCheck::ReadEntityIds comps all]} message]} {
@@ -3527,33 +3559,58 @@ proc ::ThreeRodBendStep1::EntityListContainsId {value targetId} {
     return 0
 }
 
-proc ::ThreeRodBendStep1::GetMidCohesiveConnectionRow {{strict 0}} {
-    if {[catch {::ThreeRodBendStep1::ReadMidCohesiveConnectionRow} row options]} {
-        if {$strict} { return -options $options $row }
+proc ::ThreeRodBendStep1::GetMidCohesiveConnectionRows {{strict 0}} {
+    if {[catch {::ThreeRodBendStep1::ReadMidCohesiveConnectionRows} rows options]} {
+        if {$strict} { return -options $options $rows }
         return {}
     }
-    return $row
+    return $rows
+}
+
+proc ::ThreeRodBendStep1::GetMidCohesiveConnectionRow {{strict 0}} {
+    set rows [::ThreeRodBendStep1::GetMidCohesiveConnectionRows $strict]
+    if {[llength $rows] > 0} {
+        return [lindex $rows 0]
+    }
+    return {}
 }
 
 proc ::ThreeRodBendStep1::ReadMidCohesiveConnectionRow {} {
+    set rows [::ThreeRodBendStep1::ReadMidCohesiveConnectionRows]
+    if {[llength $rows] > 0} {
+        return [lindex $rows 0]
+    }
+    return {}
+}
+
+proc ::ThreeRodBendStep1::ReadMidCohesiveConnectionRows {} {
     variable MetalComponent
     variable PlasticComponent
 
-    set metal [string trim $MetalComponent]
-    set plastic [string trim $PlasticComponent]
-    if {$metal eq "" || $plastic eq ""} { return {} }
-
-    set metalSetIds [::ThreeRodBendCheck::ReadEntityIds sets $metal]
-    set plasticSetIds [::ThreeRodBendCheck::ReadEntityIds sets $plastic]
-    set cohesiveIds [::ThreeRodBendCheck::ReadEntityIds groups COHESIVE]
-    foreach ids [list $metalSetIds $plasticSetIds $cohesiveIds] label [list $metal $plastic COHESIVE] {
-        if {[llength $ids] > 1} { error "$label 存在多个同名对象，COHESIVE 引用不唯一" }
+    set pairs {}
+    if {[llength [info commands ::ThreeRodBend::GetCohesivePairs]] > 0} {
+        set pairs [::ThreeRodBend::GetCohesivePairs]
+    }
+    if {[llength $pairs] == 0} {
+        set metal [string trim $MetalComponent]
+        set plastic [string trim $PlasticComponent]
+        if {$metal eq "" || $plastic eq ""} { return {} }
+        if {$metal eq $plastic} { error "COHESIVE 的金属与塑胶中框不能是同一个组件" }
+        set pairs [list [list $metal $plastic]]
     }
 
-    set metalSetId [lindex $metalSetIds 0]
-    set plasticSetId [lindex $plasticSetIds 0]
+    if {[llength [info commands ::ThreeRodBend::CohesivePairSetSpecs]] > 0} {
+        set specs [::ThreeRodBend::CohesivePairSetSpecs $pairs]
+    } else {
+        lassign [lindex $pairs 0] compA compB
+        set specs [list [list $compA $compB $compA $compB]]
+    }
+
+    set cohesiveIds [::ThreeRodBendCheck::ReadEntityIds groups COHESIVE]
+    if {[llength $cohesiveIds] > 1} {
+        error "COHESIVE 存在多个同名对象，COHESIVE 引用不唯一"
+    }
     set cohesiveId [lindex $cohesiveIds 0]
-    if {$metal eq $plastic} { error "COHESIVE 的金属与塑胶中框不能是同一个组件" }
     if {$cohesiveId ne ""} {
         set ci [::ThreeRodBendCheck::ReadParameter groups $cohesiveId cardimage COHESIVE]
         if {$ci ne "SURFACE_INTERACTION"} {
@@ -3561,18 +3618,30 @@ proc ::ThreeRodBendStep1::ReadMidCohesiveConnectionRow {} {
         }
     }
 
-    foreach setInfo [list \
-        [list $metalSetId $metal] \
-        [list $plasticSetId $plastic]] {
-        lassign $setInfo setId setName
-        if {$setId eq ""} { continue }
-        set cardImage [::ThreeRodBendCheck::ReadParameter sets $setId cardimage $setName]
-        set support [::ThreeRodBendCheck::ReadParameter sets $setId support $setName]
-        set faceCount [::ThreeRodBendCheck::ReadParameter sets $setId facesmax $setName]
-        if {$cardImage ne "SURFACE_ELEMENT" || $support ne "1" ||
-            ![string is integer -strict $faceCount] || $faceCount <= 0} {
-            error "$setName (ID=$setId) COHESIVE 表面参数不一致（cardimage=$cardImage，support=$support，facesmax=$faceCount；预设为非空 Surface Segment）"
+    set expectedPairs {}
+    set expectedSetIds [dict create]
+    foreach spec $specs {
+        lassign $spec compA compB setNameA setNameB
+        set idsA [::ThreeRodBendCheck::ReadEntityIds sets $setNameA]
+        set idsB [::ThreeRodBendCheck::ReadEntityIds sets $setNameB]
+        foreach ids [list $idsA $idsB] label [list $setNameA $setNameB] {
+            if {[llength $ids] > 1} { error "$label 存在多个同名对象，COHESIVE 引用不唯一" }
         }
+        set setIdA [lindex $idsA 0]
+        set setIdB [lindex $idsB 0]
+        foreach setInfo [list [list $setIdA $setNameA] [list $setIdB $setNameB]] {
+            lassign $setInfo setId setName
+            if {$setId eq ""} { continue }
+            set cardImage [::ThreeRodBendCheck::ReadParameter sets $setId cardimage $setName]
+            set support [::ThreeRodBendCheck::ReadParameter sets $setId support $setName]
+            set faceCount [::ThreeRodBendCheck::ReadParameter sets $setId facesmax $setName]
+            if {$cardImage ne "SURFACE_ELEMENT" || $support ne "1" ||
+                ![string is integer -strict $faceCount] || $faceCount <= 0} {
+                error "$setName (ID=$setId) COHESIVE 表面参数不一致（cardimage=$cardImage，support=$support，facesmax=$faceCount；预设为非空 Surface Segment）"
+            }
+            dict set expectedSetIds $setId 1
+        }
+        lappend expectedPairs [list $compA $compB $setIdA $setIdB]
     }
 
     set generalContactIds {}
@@ -3594,8 +3663,9 @@ proc ::ThreeRodBendStep1::ReadMidCohesiveConnectionRow {} {
     set masterSets [::ThreeRodBendCheck::ReadParameter groups $generalContactId 1975 General_CONTACT]
     set slaveSets [::ThreeRodBendCheck::ReadParameter groups $generalContactId 1976 General_CONTACT]
     set interactions [::ThreeRodBendCheck::ReadParameter groups $generalContactId 1977 General_CONTACT]
-    if {$rowCount ne "1" && $rowCount ne "2"} {
-        error "General_CONTACT 参数 1974 不一致（实际：$rowCount，预设：1 或 2）"
+    set expectedWithCohesive [expr {1 + [llength $expectedPairs]}]
+    if {$rowCount != 1 && $rowCount != $expectedWithCohesive} {
+        error "General_CONTACT 参数 1974 不一致（实际：$rowCount，预设：1 或 $expectedWithCohesive）"
     }
     foreach values [list $masterSets $slaveSets $interactions] attr {1975 1976 1977} {
         if {[llength $values] != $rowCount} {
@@ -3607,11 +3677,11 @@ proc ::ThreeRodBendStep1::ReadMidCohesiveConnectionRow {} {
             }
         }
     }
-    set matched 0
+
+    set matchedCounts [dict create]
     set rowIndex 0
     foreach master $masterSets slave $slaveSets interaction $interactions {
         incr rowIndex
-        # 零表面表示通用摩擦行的全域；非零引用必须实际存在。
         foreach sid [list $master $slave] {
             if {$sid != 0} {
                 ::ThreeRodBendCheck::ReadParameter sets $sid name "General_CONTACT 第 $rowIndex 行表面 ID=$sid"
@@ -3622,27 +3692,51 @@ proc ::ThreeRodBendStep1::ReadMidCohesiveConnectionRow {} {
         if {$ci ne "SURFACE_INTERACTION"} {
             error "General_CONTACT 第 $rowIndex 行交互属性 cardimage 不一致（实际：$ci，预设：SURFACE_INTERACTION）"
         }
-        if {$metalSetId ne "" && $plasticSetId ne "" && $cohesiveId ne "" &&
-            $master eq $metalSetId && $slave eq $plasticSetId && $interaction eq $cohesiveId} {
-            incr matched
+        set hitIdx -1
+        set idx 0
+        foreach ep $expectedPairs {
+            lassign $ep compA compB setIdA setIdB
+            if {$setIdA ne "" && $setIdB ne "" && $cohesiveId ne "" &&
+                $master eq $setIdA && $slave eq $setIdB && $interaction eq $cohesiveId} {
+                set hitIdx $idx
+                break
+            }
+            incr idx
+        }
+        if {$hitIdx >= 0} {
+            dict incr matchedCounts $hitIdx
         } elseif {($cohesiveId ne "" && $interaction eq $cohesiveId) ||
-                  ($metalSetId ne "" && ($master eq $metalSetId || $slave eq $metalSetId)) ||
-                  ($plasticSetId ne "" && ($master eq $plasticSetId || $slave eq $plasticSetId))} {
-            error "General_CONTACT 第 $rowIndex 行 COHESIVE 引用不一致：金属表面、塑胶表面和 COHESIVE 必须在同一行按预设配对"
+                  [dict exists $expectedSetIds $master] ||
+                  [dict exists $expectedSetIds $slave]} {
+            error "General_CONTACT 第 $rowIndex 行 COHESIVE 引用不一致：配对表面与 COHESIVE 必须在同一行按预设配对"
         }
     }
-    if {$matched > 1} { error "General_CONTACT 中金属/塑胶中框 COHESIVE 连接重复" }
-    if {$matched == 1} {
-        return [list $metal $plastic "COHESIVE" "-"]
+
+    set rows {}
+    set idx 0
+    foreach ep $expectedPairs {
+        lassign $ep compA compB setIdA setIdB
+        set count [expr {[dict exists $matchedCounts $idx] ? [dict get $matchedCounts $idx] : 0}]
+        if {$count > 1} {
+            error "General_CONTACT 中 $compA / $compB 的 COHESIVE 连接重复"
+        }
+        if {$count == 1} {
+            lappend rows [list $compA $compB "COHESIVE" "-"]
+        }
+        incr idx
     }
-    return {}
+    if {[llength $rows] > 0 && [llength $rows] < [llength $expectedPairs]} {
+        error "General_CONTACT 中 COHESIVE 连接不完整（仅匹配 [llength $rows]/[llength $expectedPairs] 对）"
+    }
+    return $rows
 }
 
 proc ::ThreeRodBendStep1::GetConnectionRows {} {
     set rows {}
-    set cohesiveRow [::ThreeRodBendStep1::GetMidCohesiveConnectionRow 1]
-    if {[llength $cohesiveRow] == 4} {
-        lappend rows $cohesiveRow
+    foreach cohesiveRow [::ThreeRodBendStep1::GetMidCohesiveConnectionRows 1] {
+        if {[llength $cohesiveRow] == 4} {
+            lappend rows $cohesiveRow
+        }
     }
     # 流程版严格读取显示字段；不沿用独立 Tie 面板将查询失败替换为“未知类型”的回退。
     # 同时不改写独立面板的 AllTieInfo 缓存。
@@ -3760,7 +3854,9 @@ proc ::ThreeRodBendStep1::EnsureThreeBarModuleLoaded {} {
     # 函数齐全不代表实现是最新版；本次入口加载后必须成功 source 一次配套文件。
     # 后续调用复用已加载模块，避免在同一流程内反复重载。
     set requiredCommands {
-        EnsureMidSurfaceSets EnsureCohesiveInteraction CreateGeneralContact
+        GetCohesivePairs GetCohesiveComponentNames CohesivePairSetSpecs
+        EnsureCohesiveSurfaceSets EnsureMidSurfaceSets CohesiveConfig CohesiveExpectedAttributes
+        EnsureCohesiveInteraction CreateGeneralContact CreateGeneralContactPairs
         CreateFieldOutput_COHESIVE ValidateCaseEntityTypes CaseEntitySpecs
         FindCaseEntity EnsureCaseEntity CteateHourglass Createloadstep
         RefreshRodCaseSettings RefreshRodRigidProperties RefreshCaseCurve RequirePositiveNumber
@@ -3830,20 +3926,24 @@ proc ::ThreeRodBendStep1::EnsureCohesiveGeneralContact {metal plastic} {
     ::ThreeRodBendStep1::EnsureThreeBarModuleLoaded
     ::ThreeRodBend::ValidateConnectionEntityTypes
 
-    lassign [::ThreeRodBend::EnsureMidSurfaceSets \
-        $metal $plastic] metalSetId plasticSetId
+    set pairs [::ThreeRodBend::GetCohesivePairs]
+    if {[llength $pairs] == 0} {
+        set pairs [list [list $metal $plastic]]
+    }
+    set surfacePairs [::ThreeRodBend::EnsureCohesiveSurfaceSets $pairs]
     ::ThreeRodBendStep1::CleanupConnectionGroups contact
     set cohesiveGroupId [::ThreeRodBend::EnsureCohesiveInteraction]
     set generalContactId \
-        [::ThreeRodBend::CreateGeneralContact \
-            $metalSetId $plasticSetId $cohesiveGroupId]
+        [::ThreeRodBend::CreateGeneralContactPairs \
+            $surfacePairs $cohesiveGroupId]
     # split 产生的多余接触 groups 也在连接模块内处理，不触碰 Tie 和 Mass_Scale。
     ::ThreeRodBendStep1::CleanupConnectionGroups contact
 
+    lassign [lindex $surfacePairs 0] firstSetA firstSetB
     return [list \
         $generalContactId \
-        $metalSetId \
-        $plasticSetId \
+        $firstSetA \
+        $firstSetB \
         $cohesiveGroupId]
 }
 
@@ -3875,14 +3975,16 @@ proc ::ThreeRodBendStep1::CreateCohesiveConnection {} {
     }
 
     if {![::ThreeRodBendStep1::RefreshConnectionList 1]} { return 0 }
-    if {[llength [::ThreeRodBendStep1::GetMidCohesiveConnectionRow]] != 4} {
+    set expectedCount [llength [::ThreeRodBend::GetCohesivePairs]]
+    if {$expectedCount <= 0} { set expectedCount 1 }
+    if {[llength [::ThreeRodBendStep1::GetMidCohesiveConnectionRows]] != $expectedCount} {
         ::ThreeRodBendStep1::SetStatus \
-            "已更新 General_CONTACT，但金属/塑胶中框的 COHESIVE 引用检查未通过。"
+            "已更新 General_CONTACT，但中框的 COHESIVE 引用检查未通过。"
         return 0
     }
 
     ::ThreeRodBendStep1::SetStatus \
-        "已创建或更新 General_CONTACT（ID $generalContactId），并设置金属/塑胶中框 COHESIVE 连接。"
+        "已创建或更新 General_CONTACT（ID $generalContactId），并设置 $expectedCount 对中框 COHESIVE 连接。"
     ::ThreeRodBendStep1::FocusWizardWindow
     after idle ::ThreeRodBendStep1::FocusWizardWindow
     return 1
@@ -3911,11 +4013,21 @@ proc ::ThreeRodBendStep1::CreateConnections {} {
         ::ThreeRodBendStep1::SetStatus $errMsg
         return
     }
-    # 金属/塑胶中框由单独的“创建COHESIVE连接”按钮处理，不参与自动 Tie；
-    # 名字含 "-M-" 的〄不符合“名称-类型-材料”格式的组件也排除，与第 5 步一致。
+    set cohesiveComps [list $metal $plastic]
+    if {[llength [info commands ::ThreeRodBend::GetCohesiveComponentNames]] > 0} {
+        if {![catch {set extraCohesive [::ThreeRodBend::GetCohesiveComponentNames]}]} {
+            foreach nm $extraCohesive {
+                if {$nm ne "" && [lsearch -exact $cohesiveComps $nm] < 0} {
+                    lappend cohesiveComps $nm
+                }
+            }
+        }
+    }
+    # 金属/塑胶中框及显式 COHESIVE 配对组件由单独的 COHESIVE 流程处理，不参与自动 Tie；
+    # 名字含 "-M-" 或不符合“名称-类型-材料”格式的组件也排除，与第 5 步一致。
     set complist {}
     foreach compName [::ThreeRodBendStep1::GetParticipatingComponentNames] {
-        if {$compName eq $metal || $compName eq $plastic} { continue }
+        if {[lsearch -exact $cohesiveComps $compName] >= 0} { continue }
         if {[string first "-M-" $compName] >= 0} { continue }
         if {![regexp {^.+-[A-Za-z]+-[A-Za-z0-9_]+$} $compName]} { continue }
         lappend complist $compName
@@ -4046,8 +4158,13 @@ proc ::ThreeRodBendStep1::CheckConnections {} {
                 dict set connected $comp 1
             }
         }
+        set expectedPairCount 1
+        if {[llength [info commands ::ThreeRodBend::GetCohesivePairs]] > 0} {
+            set pairs [::ThreeRodBend::GetCohesivePairs]
+            if {[llength $pairs] > 0} { set expectedPairCount [llength $pairs] }
+        }
         set cohesiveOk [expr {
-            [llength [::ThreeRodBendStep1::GetMidCohesiveConnectionRow 1]] == 4
+            [llength [::ThreeRodBendStep1::GetMidCohesiveConnectionRows 1]] == $expectedPairCount
         }]
         # 参数错误不能由“忽略缺失连接”放行。
         foreach gid [::ThreeRodBendCheck::ReadEntityIds groups all] {
@@ -4071,8 +4188,18 @@ proc ::ThreeRodBendStep1::CheckConnections {} {
         lappend missingKeys [::ThreeRodBendStep1::ConnectionIgnoreKey cohesive [list $metal $plastic]]
     }
 
+    set cohesiveComps [list $metal $plastic]
+    if {[llength [info commands ::ThreeRodBend::GetCohesiveComponentNames]] > 0} {
+        if {![catch {set extraCohesive [::ThreeRodBend::GetCohesiveComponentNames]}]} {
+            foreach nm $extraCohesive {
+                if {$nm ne "" && [lsearch -exact $cohesiveComps $nm] < 0} {
+                    lappend cohesiveComps $nm
+                }
+            }
+        }
+    }
     foreach comp [::ThreeRodBendStep1::GetParticipatingComponentNames] {
-        if {$comp eq $metal || $comp eq $plastic} { continue }
+        if {[lsearch -exact $cohesiveComps $comp] >= 0} { continue }
         if {[string first "-M-" $comp] >= 0} { continue }
         if {![dict exists $connected $comp] &&
             ![::ThreeRodBendStep1::IsConnectionIssueIgnored tie [list $comp]]} {

@@ -500,6 +500,17 @@ proc ::Batch::ApplyCaseParams {} {
     set ::ThreeRodBendStep1::CalculationTime [::Batch::Get calculation_time "10"]
     set ::ThreeRodBendStep1::MassScale [::Batch::Get mass_scale "1.6e-5"]
     set ::ThreeRodBend::MassFrequence [::Batch::Get mass_scaling_frequency "1"]
+    set ::ThreeRodBend::CohesiveCriterion [::Batch::Get cohesive_criterion "MAXS"]
+    set ::ThreeRodBend::CohesiveNormalStress [::Batch::Get cohesive_normal_stress "35"]
+    set ::ThreeRodBend::CohesiveShearStress1 [::Batch::Get cohesive_shear_stress_1 "35"]
+    set ::ThreeRodBend::CohesiveShearStress2 [::Batch::Get cohesive_shear_stress_2 "35"]
+    set ::ThreeRodBend::CohesiveMixedMode [::Batch::Get cohesive_mixed_mode "NONE"]
+    set ::ThreeRodBend::CohesiveFractureEnergy [::Batch::Get cohesive_fracture_energy "0.01"]
+    set ::ThreeRodBend::CohesivePower [::Batch::Get cohesive_power ""]
+    set ::ThreeRodBend::CohesiveNormalFractureEnergy [::Batch::Get cohesive_normal_fracture_energy ""]
+    set ::ThreeRodBend::CohesiveShearFractureEnergy1 [::Batch::Get cohesive_shear_fracture_energy_1 ""]
+    set ::ThreeRodBend::CohesiveShearFractureEnergy2 [::Batch::Get cohesive_shear_fracture_energy_2 ""]
+    set cohesiveCfg [::ThreeRodBend::CohesiveConfig]
     set ::ThreeRodBendStep1::OutputS 1
     set ::ThreeRodBendStep1::OutputU 1
     set ::ThreeRodBendStep1::OutputHistory 1
@@ -527,7 +538,54 @@ proc ::Batch::ApplyCaseParams {} {
     lassign [::ThreeRodBendStep1::ValidateMidComponentSelection] valid reason
     if {!$valid} { error $reason }
 
-    ::Batch::Log INFO "工况参数：支撑=$::ThreeRodBendStep1::RodMode $::ThreeRodBendStep1::RodDistance mm，加载=$::ThreeRodBendStep1::LoadType $::ThreeRodBendStep1::LoadValue，杆径=$::ThreeRodBendStep1::RodDiameter mm，时长=$::ThreeRodBendStep1::CalculationTime ms，质量缩放=$::ThreeRodBendStep1::MassScale"
+    set pairMasters [::Batch::GetList cohesive_pair_masters]
+    set pairSlaves [::Batch::GetList cohesive_pair_slaves]
+    if {[llength $pairMasters] > 0 || [llength $pairSlaves] > 0} {
+        if {[llength $pairMasters] != [llength $pairSlaves] || [llength $pairMasters] == 0} {
+            error "cohesive_pair_masters 与 cohesive_pair_slaves 数量不一致或为空"
+        }
+        set participatingNames {}
+        foreach item [.batchTree1 children {}] {
+            lassign [.batchTree1 item $item -values] nm mark
+            if {$mark eq "☑"} { lappend participatingNames $nm }
+        }
+        set pairs {}
+        set hasPrimary 0
+        set primaryKey [lsort [list [string tolower $metal] [string tolower $plastic]]]
+        foreach m $pairMasters s $pairSlaves {
+            if {[::ThreeRodBendStep1::IsBuiltInRodComponent $m] ||
+                [::ThreeRodBendStep1::IsBuiltInRodComponent $s]} {
+                error "cohesive_pairs 不能包含内置杆组件：$m / $s"
+            }
+            if {[lsearch -exact $participatingNames $m] < 0 ||
+                [lsearch -exact $participatingNames $s] < 0} {
+                error "cohesive_pairs 组件不存在于参与计算列表：$m / $s"
+            }
+            if {[lsort [list [string tolower $m] [string tolower $s]]] eq $primaryKey} {
+                set hasPrimary 1
+            }
+            lappend pairs [list $m $s]
+        }
+        if {!$hasPrimary} {
+            error "cohesive_pairs 必须包含主金属/塑胶中框配对：$metal / $plastic"
+        }
+        set ::ThreeRodBend::CohesivePairs $pairs
+        ::ThreeRodBend::GetCohesivePairs
+    } else {
+        set ::ThreeRodBend::CohesivePairs {}
+    }
+
+    ::Batch::Log INFO "工况参数：支撑=$::ThreeRodBendStep1::RodMode $::ThreeRodBendStep1::RodDistance mm，加载=$::ThreeRodBendStep1::LoadType $::ThreeRodBendStep1::LoadValue，杆径=$::ThreeRodBendStep1::RodDiameter mm，时长=$::ThreeRodBendStep1::CalculationTime ms，质量缩放=$::ThreeRodBendStep1::MassScale（频率=$::ThreeRodBend::MassFrequence）"
+    set effectivePairs [::ThreeRodBend::GetCohesivePairs]
+    set pairLabels {}
+    foreach ep $effectivePairs {
+        lappend pairLabels "[lindex $ep 0] <-> [lindex $ep 1]"
+    }
+    if {[dict get $cohesiveCfg mixed_mode] eq "NONE"} {
+        ::Batch::Log INFO "COHESIVE 参数：准则=[dict get $cohesiveCfg criterion]（[dict get $cohesiveCfg normal_stress]/[dict get $cohesiveCfg shear_stress_1]/[dict get $cohesiveCfg shear_stress_2]），演化=ENERGY（断裂能=[dict get $cohesiveCfg fracture_energy]），配对=[join $pairLabels {；}]"
+    } else {
+        ::Batch::Log INFO "COHESIVE 参数：准则=[dict get $cohesiveCfg criterion]（[dict get $cohesiveCfg normal_stress]/[dict get $cohesiveCfg shear_stress_1]/[dict get $cohesiveCfg shear_stress_2]），演化=ENERGY/[dict get $cohesiveCfg mixed_mode]（POWER=[dict get $cohesiveCfg power]，G=[dict get $cohesiveCfg normal_fracture_energy]/[dict get $cohesiveCfg shear_fracture_energy_1]/[dict get $cohesiveCfg shear_fracture_energy_2]），配对=[join $pairLabels {；}]"
+    }
 }
 
 # 统计当前会话里实际留存的组件，返回 [组件名列表, 明细列表]。
@@ -821,6 +879,26 @@ proc ::Batch::ActionBuildCase {} {
             error "塑胶中框改名失败：$err"
         }
         set ::ThreeRodBendStep1::PlasticComponent $renameTo
+        if {[llength $::ThreeRodBend::CohesivePairs] > 0} {
+            set updatedPairs {}
+            foreach pair $::ThreeRodBend::CohesivePairs {
+                lassign $pair compA compB
+                if {$compA eq $old} { set compA $renameTo }
+                if {$compB eq $old} { set compB $renameTo }
+                lappend updatedPairs [list $compA $compB]
+            }
+            set ::ThreeRodBend::CohesivePairs $updatedPairs
+        }
+        if {[llength $::ThreeRodBend::CohesivePairs] > 0} {
+            set updatedPairs {}
+            foreach pair $::ThreeRodBend::CohesivePairs {
+                lassign $pair compA compB
+                if {$compA eq $old} { set compA $renameTo }
+                if {$compB eq $old} { set compB $renameTo }
+                lappend updatedPairs [list $compA $compB]
+            }
+            set ::ThreeRodBend::CohesivePairs $updatedPairs
+        }
         # 同步组件表里的行，否则后续检查仍按旧名找
         foreach item [.batchTree1 children {}] {
             set values [.batchTree1 item $item -values]
@@ -886,8 +964,11 @@ proc ::Batch::ActionBuildCase {} {
         if {[catch {::ThreeRodBendStep1::CreateConnections} err]} {
             error "自动 Tie 失败：$err"
         }
-        if {[catch {::ThreeRodBendStep1::CreateCohesiveConnection} err]} {
+        if {[catch {set cohesiveOk [::ThreeRodBendStep1::CreateCohesiveConnection]} err]} {
             error "创建 COHESIVE 连接失败：$err"
+        }
+        if {!$cohesiveOk} {
+            error "创建 COHESIVE 连接失败：$::ThreeRodBendStep1::StatusText"
         }
         lappend steps 连接关系
 
@@ -1040,6 +1121,44 @@ proc ::Batch::ActionExportInp {} {
             ::Batch::Log INFO "$role 纠偏：$want → $hit"
             dict set ::Batch::Input $role $hit
         }
+    }
+    foreach listKey {cohesive_pair_masters cohesive_pair_slaves} {
+        set items [::Batch::GetList $listKey]
+        if {[llength $items] == 0} { continue }
+        set fixed {}
+        foreach want $items {
+            if {[lsearch -exact $existing $want] >= 0} {
+                lappend fixed $want
+            } else {
+                set hit [::Batch::FindComponentByPrefix $want $existing]
+                if {$hit ne ""} {
+                    ::Batch::Log INFO "$listKey 纠偏：$want → $hit"
+                    lappend fixed $hit
+                } else {
+                    lappend fixed $want
+                }
+            }
+        }
+        dict set ::Batch::Input $listKey [join $fixed $::Batch::SEP]
+    }
+    foreach pairKey {cohesive_pair_masters cohesive_pair_slaves} {
+        set items [::Batch::GetList $pairKey]
+        if {[llength $items] == 0} { continue }
+        set fixedItems {}
+        foreach want $items {
+            if {[lsearch -exact $existing $want] >= 0} {
+                lappend fixedItems $want
+            } else {
+                set hit [::Batch::FindComponentByPrefix $want $existing]
+                if {$hit ne ""} {
+                    ::Batch::Log INFO "$pairKey 纠偏：$want → $hit"
+                    lappend fixedItems $hit
+                } else {
+                    lappend fixedItems $want
+                }
+            }
+        }
+        dict set ::Batch::Input $pairKey [join $fixedItems $::Batch::SEP]
     }
 
     dict set ::Batch::Input participate [join $participating $::Batch::SEP]

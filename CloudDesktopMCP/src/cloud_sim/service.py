@@ -71,7 +71,7 @@ class Service:
 
     def prepare(self, body):
         fields(body, {"case_id", "model_id", "metal_component", "plastic_component", "requirement"},
-               {"parameters", "participate", "exclude", "rename_plastic_to"})
+               {"parameters", "participate", "exclude", "rename_plastic_to", "cohesive_pairs"})
         cid, mid = uid(body["case_id"]), uid(body["model_id"])
         text(body["requirement"])
         with self.store.db() as db:
@@ -85,7 +85,7 @@ class Service:
             require(model is not None, "upload-model-first", 409)
             plan = self.backend.prepare(str(self.store.model_path(mid, model["name"])),
                 metal_component=body["metal_component"], plastic_component=body["plastic_component"],
-                output_dir=str(self.store.case_dir(cid)), **{k: body[k] for k in ("parameters", "participate", "exclude", "rename_plastic_to") if k in body})
+                output_dir=str(self.store.case_dir(cid)), **{k: body[k] for k in ("parameters", "participate", "exclude", "rename_plastic_to", "cohesive_pairs") if k in body})
             db.execute("INSERT INTO case_plan(id,model_id,requirement,plan,input_payload) VALUES (?,?,?,?,?)", (cid, mid, body["requirement"], canonical(plan), canonical(body)))
         return self.case(cid)
 

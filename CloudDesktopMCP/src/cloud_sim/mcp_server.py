@@ -25,13 +25,14 @@ def make_mcp(client=None):
     def cloud_prepare_case(case_id: str, model_id: str, metal_component: str,
                            plastic_component: str, requirement: str,
                            parameters: dict | None = None, participate: list[str] | None = None,
-                           exclude: list[str] | None = None, rename_plastic_to: str | None = None) -> dict:
+                           exclude: list[str] | None = None, rename_plastic_to: str | None = None,
+                           cohesive_pairs: list[list[str]] | None = None) -> dict:
         """Prepare a server-owned plan without running software. Parameter names follow threebar-assistant."""
         uid(case_id)
         body = {"case_id": case_id, "model_id": model_id, "metal_component": metal_component,
                 "plastic_component": plastic_component, "requirement": requirement}
         body.update({k:v for k,v in {"parameters":parameters,"participate":participate,"exclude":exclude,
-                                    "rename_plastic_to":rename_plastic_to}.items() if v is not None})
+                                    "rename_plastic_to":rename_plastic_to,"cohesive_pairs":cohesive_pairs}.items() if v is not None})
         return connection().call("POST", "/v1/cases", body)
 
     @server.tool()

@@ -26,6 +26,8 @@ def main(argv=None) -> int:
     prepare.add_argument("--participate", default=None, help="JSON list of component names")
     prepare.add_argument("--exclude", default=None, help="JSON list of component names")
     prepare.add_argument("--rename-plastic-to", default=None)
+    prepare.add_argument("--cohesive-pairs", default=None,
+                         help="JSON list of [component_a, component_b] COHESIVE pairs")
     prepare.add_argument("--staged-hm", action="store_true",
                          help="Team-lead mode: preserve the short first-step HM and export only final INP files")
     inspection = sub.add_parser("inspect-case", help="Inspect real HM components via hmbatch")
@@ -53,7 +55,8 @@ def main(argv=None) -> int:
                                       args.output_dir, json.loads(args.parameters),
                                       json.loads(args.participate) if args.participate else None,
                                       json.loads(args.exclude) if args.exclude else None,
-                                      args.rename_plastic_to, args.staged_hm)
+                                      args.rename_plastic_to, args.staged_hm,
+                                      json.loads(args.cohesive_pairs) if args.cohesive_pairs else None)
             elif args.command == "inspect-case":
                 result = inspect_case(json.loads(Path(args.plan).read_text(encoding="utf-8")))
             elif args.command == "classify-step":

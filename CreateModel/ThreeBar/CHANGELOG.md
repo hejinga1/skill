@@ -1,5 +1,14 @@
 # 发布记录
 
+## 0.3.10（本地 COHESIVE 界面参数化、多金属多对 COHESIVE 与 INP 验收，未发布）
+
+- `parameters` 白名单新增 10 项 COHESIVE 界面参数，默认保持原脚本预设（`cohesive_criterion="MAXS"`、三向起始应力 `35/35/35`、`cohesive_mixed_mode="NONE"`、`cohesive_fracture_energy=0.01`）。
+- 支持显式配置 `cohesive_criterion`（`MAXS`/`QUADS`）、`cohesive_normal_stress`/`cohesive_shear_stress_1`/`cohesive_shear_stress_2`、`cohesive_mixed_mode`（`NONE`/`BK`/`POWER LAW`）、`cohesive_fracture_energy`（`NONE` 模式）以及 `cohesive_power` 与三向临界断裂能 `cohesive_normal_fracture_energy`/`cohesive_shear_fracture_energy_1`/`cohesive_shear_fracture_energy_2`（`BK`/`POWER LAW` 模式必填且不得与单一断裂能混用，不做静默默认）。
+- `prepare_case`（Python API / CLI `--cohesive-pairs` / MCP / Hermes 插件 / CloudDesktopMCP）新增可选 `cohesive_pairs`（`[[compA, compB], ...]`），支持多金属双/多对 COHESIVE（如两金属中框分别与同一塑胶中框建立独立 `CSurf_<comp>` / `CSurf_<comp>_1` 接触面，写入动态 `1+N` 行 `General_CONTACT`），不传时保持原有单对行为；所有 COHESIVE 配对组件自动跳过 Auto-Tie、豁免 Tie 检查，并同步纳入 `MID-PEEQ-set`。
+- `3bar.tcl` 新增 `CohesiveConfig`/`CohesiveExpectedAttributes` 与 `GetCohesivePairs`/`CohesivePairSetSpecs`/`EnsureCohesiveSurfaceSets`/`CreateGeneralContactPairs`；`3bar_step1.tcl` 的连接创建/检查与 `3bar_batch.tcl` 的 `ApplyCaseParams`/`rename_plastic_to`/`ActionExportInp` 同步支持多对 COHESIVE。
+- `inp.py` 新增对 `*SURFACE INTERACTION, NAME=COHESIVE` 下 `*COHESIVE BEHAVIOR`、`*DAMAGE INITIATION`、`*DAMAGE EVOLUTION`（与 `*MATERIAL` 损伤块隔离）及 `*CONTACT PROPERTY ASSIGNMENT` 接触对与 `*SURFACE` 定义的只读核验，结果写入 `inp_validation.cohesive`。
+- 已在本机 HyperMesh 2020 `hmbatch` 完成单对/双对 COHESIVE 写入、检查、模式切换、失败临时集合清理与 Abaqus Explicit 模板导出往返验证；完整真实 HM/STEP 端到端验收状态不变。
+
 ## 0.3.9（本地 STEP 分阶段与队长预检，未发布）
 
 - STEP 分类完成后的状态由 `ready_to_confirm` 改为 `requires_external_meshing`，当前计划不得直接 execute。

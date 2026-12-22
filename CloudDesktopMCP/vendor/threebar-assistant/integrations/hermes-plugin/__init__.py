@@ -21,7 +21,16 @@ def register(ctx):
                                                  "parameters": {"type": "object"}, "participate": {"type": "array", "items": {"type": "string"}},
                                                  "exclude": {"type": "array", "items": {"type": "string"}},
                                                  "rename_plastic_to": {"type": "string"},
-                                                 "staged_hm": {"type": "boolean", "default": False}},
+                                                 "staged_hm": {"type": "boolean", "default": False},
+                                                 "cohesive_pairs": {
+                                                     "type": "array",
+                                                     "items": {
+                                                         "type": "array",
+                                                         "items": {"type": "string"},
+                                                         "minItems": 2,
+                                                         "maxItems": 2,
+                                                     },
+                                                 }},
                                  ["input_path", "metal_component", "plastic_component"]),
         "threebar_inspect_case": (inspect_case, {"plan": {"type": "object"}}, ["plan"]),
         "threebar_classify_step": (classify_step, {"plan": {"type": "object"},

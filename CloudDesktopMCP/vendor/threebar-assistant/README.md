@@ -1,8 +1,8 @@
-# 3Bar Assistant 0.3.9 — 三杆弯建模与 INP 导出（独立包）
+# 3Bar Assistant 0.3.10 — 三杆弯建模与 INP 导出（独立包）
 
 独立GitLab仓库的CI构建/隔离安装和上传边界见[docs/GITLAB.md](docs/GITLAB.md)。
 
-本地0.3.9整改，未发布：STEP 流程拆分为“导入/分类 → 外部网格技能 → 重新 prepare”，分类计划返回 `requires_external_meshing`，不得直接 execute。队长收到模型后必须先 inspect 真实组件和网格状态，再判断是否派单网格工程师。0.3.8 的“只创建并划分三杆”约束继续有效；真实 HyperMesh 端到端仍未验收。
+本地0.3.10整改，未发布：在保留 0.3.9 STEP 分阶段外部网格门控与队长预检的基础上，将中框 `COHESIVE` 界面损伤起始（`MAXS`/`QUADS` 及三向应力阈值）与损伤演化（单一 `ENERGY` 或 `BK`/`POWER LAW` 混合模式、`POWER` 及三向临界断裂能）纳入 `parameters` 白名单、Tcl 写入/检查与只读 INP 参数验收，并新增可选 `cohesive_pairs` 支持多金属双/多对 COHESIVE（多对时按 `CSurf_<comp>` / `CSurf_<comp>_1` 创建独立接触面并写入动态 `General_CONTACT`，跳过 Auto-Tie 且纳入 `MID-PEEQ-set`）；默认值与旧单对预设一致。已在本机 HyperMesh 2020 `hmbatch` 完成单对/双对 COHESIVE 写入/检查/导出往返验证，完整真实 HM/STEP 端到端仍未验收。
 
 本项目以可移植 Python 核心为唯一执行入口，通过 CLI、stdio MCP 或可选 Hermes 原生插件，为有 HyperMesh 2020/hmbatch 和 Abaqus Explicit 模板的 Windows 执行机提供“上游已网格化模型 → 创建并划分三杆 → 三杆弯 HM 副本 → Abaqus Explicit FRONT/BACK INP”的完整**受控流程**。核心无任何 harness 依赖，可从 GitLab 安装后被任意 Agent 或项目调用；Hermes 原生插件作为可选集成示例位于 `integrations/hermes-plugin/`（未安装/未启用）。不会修改现有 Hermes gateway、插件或 config.yaml；工具默认不在任何 profile 中注册。Tcl、材料/网格/Tie 脚本及 172 份材料卡随仓库分发（`src/threebar/assets/3Bar/`），执行器会把它们复制到一次性工作区，机器专属 `hypermesh.ini` 也只在该工作区生成。
 

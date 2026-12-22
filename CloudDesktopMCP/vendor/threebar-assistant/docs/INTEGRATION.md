@@ -154,6 +154,21 @@ MCP 服务需由目标 Agent 在执行机安装并登记；不同 OS 的客户�
 - 队长收到模型后必须先 inspect，读取真实组件、网格状态、命名和材料分类，再决定是否派单；不得盲目派给网格工程师。
 - 旧 STEP `ready_to_confirm` 计划即使被重新构造，也会在 execute 前被外部网格门控拦截。
 
+## 0.3.10 COHESIVE 界面参数化、多对 COHESIVE 与 INP 验收
+
+- `parameters` 新增 10 项 COHESIVE 界面参数（默认保持旧预设）：
+  - `cohesive_criterion`：`MAXS`（默认）或 `QUADS`；
+  - `cohesive_normal_stress` / `cohesive_shear_stress_1` / `cohesive_shear_stress_2`：有限正数，默认 `35`；
+  - `cohesive_mixed_mode`：`NONE`（默认）、`BK` 或 `POWER LAW`；
+  - `cohesive_fracture_energy`：`NONE` 模式下的单一断裂能（有限正数，默认 `0.01`）；`BK`/`POWER LAW` 模式下不可显式传入，规范化为 `null`；
+  - `cohesive_power`、`cohesive_normal_fracture_energy`、`cohesive_shear_fracture_energy_1`、`cohesive_shear_fracture_energy_2`：`BK`/`POWER LAW` 模式下全部必填且为有限正数，`NONE` 模式下必须为 `null`（不做静默默认）。
+- 新增可选 `cohesive_pairs`（CLI `--cohesive-pairs '[[compA, compB], ...]'`、API/MCP/Hermes 插件及 CloudDesktopMCP 同步支持）：
+  - 不传或 `null` 时保持原有单对行为（使用 `metal_component` / `plastic_component`）；
+  - 传入时必须为非空二元组列表、组件互异、无重复无序对、包含主 `metal_component`/`plastic_component` 配对，且所有成员参与计算、不在 `exclude` 中并在 `inspect_case` 中存在；
+  - 多对模式下自动按 `CSurf_<comp>` / `CSurf_<comp>_1` 命名独立接触面，写入动态 `1+N` 行 `General_CONTACT`（第 1 行全局 `Friction_001`，其余 `N` 行绑定 `COHESIVE`），所有 COHESIVE 配对组件自动跳过 Auto-Tie、豁免 Tie 检查并全部纳入 `MID-PEEQ-set`；
+  - 检测失败自动清理临时集合，且拒绝覆盖非 `SURFACE_ELEMENT` 同名集合；`rename_plastic_to` 与 `export_inp` 前缀纠偏同步覆盖 `cohesive_pairs`。
+- `inp.py` 扩展只读核验 `*SURFACE INTERACTION, NAME=COHESIVE` 作用域下的 `*COHESIVE BEHAVIOR`、`*DAMAGE INITIATION` 与 `*DAMAGE EVOLUTION`（不与 `*MATERIAL` 损伤块混淆），以及 `*CONTACT PROPERTY ASSIGNMENT` 的全局摩擦行、COHESIVE 配对数、表面定义存在性与配对匹配，结果写入 `inp_validation.cohesive`。
+
 ## 测试
 
 ```powershell
