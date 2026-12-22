@@ -86,16 +86,25 @@ cae run threebar -- execute-case --plan <ready_to_confirm计划JSON> --confirmed
 | `cohesive_normal_fracture_energy` | 正数（`BK` / `POWER LAW` 必填） | 法向临界断裂能 `G_Ic`；`NONE` 模式必须为 `null` |
 | `cohesive_shear_fracture_energy_1` | 正数（`BK` / `POWER LAW` 必填） | 第一切向临界断裂能 `G_IIc`；`NONE` 模式必须为 `null` |
 | `cohesive_shear_fracture_energy_2` | 正数（`BK` / `POWER LAW` 必填） | 第二切向临界断裂能 `G_IIIc`；`NONE` 模式必须为 `null` |
+| `preserve_existing_materials` | 布尔，默认 `false` | 人工已在 HM 赋好自定义材料时设为 `true`：跳过 `MaterialMapping.csv` 查表与 `*-TM-*` 命名限制，原样保留已有材料卡片并核验属性/材料/沙漏绑定 |
+| `export_directions` | `["FRONT"]` / `["BACK"]` / `["FRONT","BACK"]`，默认双方向 | 按人工指令指定导出方向 |
+| `output_stress_strain` | 布尔，默认 `true` | 是否输出 `ALL_ALLPHONECOAT_S`（`S/LE/SDEG/STATUS`）；设为 `false` 时仅输出 `U/PEEQ/CSTRESS/CSDMG` 与历史曲线 |
 
 未知字段会被拒绝。不得把网页草稿字段或旧方向参数直接当作该 JSON。
+
+## 实际人工指令优先原则（必须执行）
+
+- 在安全边界与核验前提下，**本次实际人工指令与明确确认方案优先于参考 SOP 和工具默认预设**。
+- 人工已明确拆好组件、赋好自定义材料并指示保留时，必须传 `parameters.preserve_existing_materials=true`，不得以 `MaterialMapping.csv` 缺少简称（如 `NX300`）或组件非 `-TM-` 命名为由拒绝或覆盖已有材料。
+- 人工明确指定 `cohesive_pairs`、COHESIVE 参数、单方向 `export_directions` 或 `output_stress_strain=false` 时，必须按指令透传执行，不得擅自恢复默认值。
 
 ## 方法保真约束（必须执行）
 
 - 队长和所有子 Agent 的每一步操作都必须严格按 ThreeBar 脚本中的实现方式和顺序执行，不得擅自替换、省略、合并、重排或改变方法。
 - 网格职责仅限创建并划分 `LoadRod` 与两根 `SupportRod`；严禁对非三杆组件调用 NewTetmesh、FPC、Envelope、TetMesh、solidmap 或任何其他网格划分流程。
 - 非三杆组件网格必须由上游网格技能在进入本流程前完成；本流程只做存在性校验，不补划、不重划、不替换上游网格方法。
-- 材料、属性、单元类型、Tie、COHESIVE、通用接触、三杆创建、杆定位、载荷步、输出和 INP 导出必须沿用原脚本命令与预设，不得私自改算法、改阈值或换实现。
-- 只允许修改计划中明确暴露且经用户确认的工程参数；方法实现、检查逻辑和阶段门控不得改动。
+- 材料、属性、单元类型、Tie、COHESIVE、通用接触、三杆创建、杆定位、载荷步、输出和 INP 导出必须沿用原脚本命令与已暴露配置开关，不得私自改算法或绕过检查。
+- 允许按实际人工指令通过计划中明确暴露的参数（含 `cohesive_pairs`、`cohesive_*`、`preserve_existing_materials`、`export_directions`、`output_stress_strain` 等）覆盖默认预设；阶段门控与核验逻辑不得跳过。
 - 脚本失败、能力不支持或结果不符合预期时，必须停止并报告真实错误和现场，不得静默回退、绕过检查或自行创造替代流程。
 
 ## 队长预检约束（必须先检查，后派单）
@@ -118,11 +127,10 @@ cae run threebar -- execute-case --plan <ready_to_confirm计划JSON> --confirmed
 
 ## 输出与验收
 
-预期成果（队长 `staged_hm` 模式，成功后目录内只保留这三者）：
+预期成果（队长 `staged_hm` 模式，成功后目录内只保留第一步 HM 与已确认 `export_directions` 的 INP）：
 
 - 第一步另存的 `<简洁基名>-01.hm`；
-- `<HM stem>_FRONT_<load>.inp`；
-- `<HM stem>_BACK_<load>.inp`。
+- 已确认导出方向的 `<HM stem>_FRONT_<load>.inp` 和/或 `<HM stem>_BACK_<load>.inp`（默认双方向共 3 个文件，人工指定单方向时共 2 个文件）。
 
 不再保留第二个建模 HM；建模 HM 只在 diagnostics_dir 中临时存在，成功后删除。
 
@@ -130,10 +138,10 @@ NewTetmesh 任务目录、INP 导出暂存和原生日志位于 diagnostics_dir�
 
 ## 任务完成后的清理约束（必须执行）
 
-- 任务成功后只保留最终成果目录中的 HM 与 FRONT/BACK INP 三个文件。
+- 任务成功后只保留最终成果目录中的第一步 HM 与已确认 `export_directions` 对应的 INP 文件（默认双方向 3 个，单方向 2 个）。
 - 必须删除执行过程中生成的所有测试文件、临时文件和中间文件，包括但不限于测试/审计脚本、Tcl、Python、Shell、批处理、临时 HM/INP、日志、请求/响应文件、NewTetmesh 任务目录和 INP 导出暂存目录；不论由队长、三杆弯工程师还是其他 Agent 生成，都不得保留。
 - `diagnostics_dir` 中本次任务产生的目录也必须在成功后删除；不得以“保留诊断”为由遗留本次测试/临时产物。
-- 队长必须在成功回执后递归审计最终成果目录，确认恰好只有第一步 HM、FRONT INP、BACK INP 三个普通文件，且没有任何子目录、符号链接或额外文件。
+- 队长必须在成功回执后递归审计最终成果目录，确认恰好只有第一步 HM 与已确认 `export_directions` 对应的 INP 普通文件，且没有任何子目录、符号链接或额外文件。
 - 清理失败时报告未清理路径，不得声称任务已完整完成。失败、取消或超时时先保留现场，用户明确要求清理或重新执行成功后再删除。
 
 ## 队长全流程输入与命名约束（必须执行）

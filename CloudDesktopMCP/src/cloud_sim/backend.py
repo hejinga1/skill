@@ -60,11 +60,13 @@ def run_once(store, backend):
             if result.get("status") != "passed" or result.get("check_passed") is not True:
                 return record_result(store, operation, result=result, error="backend-validation-failed")
             require(Path(result.get("hm_path", "")).is_file(), "missing-hm-result")
+            expected_dirs = set(plan["parameters"].get("export_directions", ["FRONT", "BACK"]))
             outputs = [Path(result["hm_path"])] + [Path(p) for p in result.get("inp_files", [])]
-            require(len(outputs) == 3 and len(set(outputs)) == 3, "expected-hm-and-two-inp")
+            require(len(outputs) == 1 + len(expected_dirs) and len(set(outputs)) == 1 + len(expected_dirs),
+                    "expected-hm-and-planned-inp")
             require(outputs[0].suffix.lower() == ".hm", "invalid-hm-result")
             directions = {d for path in outputs[1:] for d in ("FRONT", "BACK") if "_" + d + "_" in path.stem.upper()}
-            require(directions == {"FRONT", "BACK"}, "missing-inp-direction")
+            require(directions == expected_dirs, "missing-inp-direction")
             for path in outputs:
                 safe_path(case_dir, path)
                 require(path.is_file() and path.stat().st_size > 0, "missing-artifact")

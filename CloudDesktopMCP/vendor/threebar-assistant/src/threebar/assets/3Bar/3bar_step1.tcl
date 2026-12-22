@@ -2305,6 +2305,37 @@ proc ::ThreeRodBendCheck::CheckMaterialBindings {} {
     return $issues
 }
 
+proc ::ThreeRodBendCheck::CheckPreservedMaterialBindings {} {
+    set issues {}
+    if {[catch {set compIds [::ThreeRodBendCheck::ReadEntityIds comps all]} message]} {
+        return [list "无法读取组件列表：$message"]
+    }
+    foreach compId $compIds {
+        if {[catch {
+            set compName [::ThreeRodBendCheck::ReadParameter comps $compId name]
+            if {[::ThreeRodBendCheck::IsSkippedComponent $compName]} { continue }
+            set propId [::ThreeRodBendCheck::ReadParameter comps $compId propertyid $compName]
+            if {![string is integer -strict $propId] || $propId <= 0} {
+                lappend issues "$compName 未指定材料属性（保留已有材料模式要求组件已绑定属性）"
+                continue
+            }
+            set propCard [string trim [::ThreeRodBendCheck::ReadParameter props $propId cardimage "$compName 属性 ID=$propId"]]
+            if {$propCard eq "" || $propCard eq "<None>"} {
+                lappend issues "$compName 属性 ID=$propId 缺少有效的 cardimage"
+            }
+            set matId [::ThreeRodBendCheck::ReadParameter props $propId materialid "$compName 属性 ID=$propId"]
+            if {![string is integer -strict $matId] || $matId <= 0} {
+                lappend issues "$compName 材料属性 ID=$propId 未绑定材料"
+                continue
+            }
+            lappend issues {*}[::ThreeRodBendCheck::ParameterIssues mats "$compName 材料" $matId {cardimage ABAQUS_MATERIAL}]
+        } message] == 1} {
+            lappend issues $message
+        }
+    }
+    return $issues
+}
+
 # 复用第 3 步的 ::matManager::detectInconsistent，它已经覆盖
 # 「材料是否与组件名一致」和「单元类型是否与组件名一致」两件事。
 proc ::ThreeRodBendCheck::CheckMaterial {} {
@@ -2315,6 +2346,20 @@ proc ::ThreeRodBendCheck::CheckMaterial {} {
         lappend issues {*}$hourglassIssues
     }
     unset -nocomplain ::ThreeRodBendStep1::IgnoredItemNotes(material)
+    set preserveMode [expr {
+        [info exists ::ThreeRodBend::PreserveExistingMaterials] &&
+        $::ThreeRodBend::PreserveExistingMaterials
+    }]
+    if {$preserveMode} {
+        lappend issues {*}[::ThreeRodBendCheck::CheckPreservedMaterialBindings]
+        if {[catch {set unused [::ThreeRodBendStep1::GetUnusedMaterialEntities]} message]} {
+            lappend issues "未使用的属性/材料检查失败：$message"
+        } else {
+            set remaining [::ThreeRodBendStep1::FilterIgnoredUnusedMaterialEntities $unused]
+            lappend issues {*}[::ThreeRodBendStep1::UnusedMaterialEntityDetails $remaining]
+        }
+        return $issues
+    }
     lappend issues {*}[::ThreeRodBendCheck::CheckMaterialBindings]
     # 按实体类型、ID 和名称逐项匹配忽略记录，新增问题不能自动放行。
     if {[catch {set unused [::ThreeRodBendStep1::GetUnusedMaterialEntities]} message]} {
@@ -2541,10 +2586,14 @@ proc ::ThreeRodBendCheck::CheckConnections {} {
             lappend midFrameComps $nm
         }
     }
+    set preserveMode [expr {
+        [info exists ::ThreeRodBend::PreserveExistingMaterials] &&
+        $::ThreeRodBend::PreserveExistingMaterials
+    }]
     foreach compName $componentNames {
         if {[string first "-M-" $compName] >= 0} { continue }
         if {[::ThreeRodBendCheck::IsSkippedComponent $compName]} { continue }
-        if {![regexp {^.+-[A-Za-z]+-[A-Za-z0-9_]+$} $compName]} { continue }
+        if {!$preserveMode && ![regexp {^.+-[A-Za-z]+-[A-Za-z0-9_]+$} $compName]} { continue }
         if {$midCohesiveConfigured && [lsearch -exact $midFrameComps $compName] >= 0} { continue }
         if {$ignoreMissingMid && [lsearch -exact $selectedMid $compName] >= 0} { continue }
         if {[lsearch -exact $tiedComps $compName] < 0} {
@@ -4023,13 +4072,17 @@ proc ::ThreeRodBendStep1::CreateConnections {} {
             }
         }
     }
+    set preserveMode [expr {
+        [info exists ::ThreeRodBend::PreserveExistingMaterials] &&
+        $::ThreeRodBend::PreserveExistingMaterials
+    }]
     # 金属/塑胶中框及显式 COHESIVE 配对组件由单独的 COHESIVE 流程处理，不参与自动 Tie；
-    # 名字含 "-M-" 或不符合“名称-类型-材料”格式的组件也排除，与第 5 步一致。
+    # 名字含 "-M-" 或（默认模式下）不符合“名称-类型-材料”格式的组件也排除，与第 5 步一致。
     set complist {}
     foreach compName [::ThreeRodBendStep1::GetParticipatingComponentNames] {
         if {[lsearch -exact $cohesiveComps $compName] >= 0} { continue }
         if {[string first "-M-" $compName] >= 0} { continue }
-        if {![regexp {^.+-[A-Za-z]+-[A-Za-z0-9_]+$} $compName]} { continue }
+        if {!$preserveMode && ![regexp {^.+-[A-Za-z]+-[A-Za-z0-9_]+$} $compName]} { continue }
         lappend complist $compName
     }
     # 先筛选＜没网格或名字对不上的组件会让
@@ -4804,6 +4857,65 @@ proc ::ThreeRodBendStep1::RefreshMaterialPropertyList {} {
     if {[winfo exists $::ThreeRodBendStep1::Window.footer]} {
         ::ThreeRodBendStep1::RefreshNavigation
     }
+    return 1
+}
+
+proc ::ThreeRodBendStep1::ValidateAndPreserveMaterials {} {
+    variable StepComplete
+    variable StepWarning
+
+    if {[llength [info commands hm_getmark]] == 0 ||
+        [llength [info commands *createmark]] == 0} {
+        error "当前未连接 HyperMesh，无法核验已有材料属性。"
+    }
+    ::ThreeRodBendStep1::EnsureThreeBarModuleLoaded
+    ::ThreeRodBendStep1::EnsureMaterialModuleLoaded
+    set componentNames [::ThreeRodBendStep1::GetParticipatingComponentNames]
+    if {[llength $componentNames] == 0} {
+        error "没有参与计算的组件，无法核验已有材料属性。"
+    }
+    ::ThreeRodBend::CteateHourglass
+    set hourglassId [::ThreeRodBendCheck::CaseEntityId props HOURGLASS_CONTROL SECTION_CONTROLS]
+    set missing {}
+    foreach compName $componentNames {
+        set ids [::ThreeRodBendCheck::ReadEntityIds comps $compName]
+        if {[llength $ids] != 1} {
+            lappend missing "$compName（组件不存在或不唯一）"
+            continue
+        }
+        set compId [lindex $ids 0]
+        set propId [::ThreeRodBendCheck::ReadParameter comps $compId propertyid $compName]
+        if {![string is integer -strict $propId] || $propId <= 0} {
+            lappend missing "$compName（未绑定属性）"
+            continue
+        }
+        set propCard [string trim [::ThreeRodBendCheck::ReadParameter props $propId cardimage "$compName 属性 ID=$propId"]]
+        if {$propCard eq "" || $propCard eq "<None>"} {
+            lappend missing "$compName（属性 ID=$propId 缺少有效 cardimage）"
+            continue
+        }
+        set matId [::ThreeRodBendCheck::ReadParameter props $propId materialid "$compName 属性 ID=$propId"]
+        if {![string is integer -strict $matId] || $matId <= 0} {
+            lappend missing "$compName（属性 ID=$propId 未绑定材料）"
+            continue
+        }
+        set matCard [string trim [::ThreeRodBendCheck::ReadParameter mats $matId cardimage "$compName 材料 ID=$matId"]]
+        if {$matCard ne "ABAQUS_MATERIAL"} {
+            lappend missing "$compName（材料 ID=$matId 的 cardimage 为 '$matCard'，需为 ABAQUS_MATERIAL）"
+            continue
+        }
+        if {$propCard eq "SOLIDSECTION"} {
+            *setvalue props id=$propId STATUS=2 838=1
+            *setvalue props id=$propId STATUS=2 839={props $hourglassId}
+        }
+    }
+    if {[llength $missing] > 0} {
+        set StepComplete(3) 0
+        set StepWarning(3) 1
+        error "保留已有材料核验失败（请确保人工已为参与组件赋好属性和 ABAQUS_MATERIAL 材料）：\n[join $missing \n]"
+    }
+    set StepComplete(3) 1
+    set StepWarning(3) 0
     return 1
 }
 

@@ -57,6 +57,7 @@ namespace eval ::ThreeRodBend {
 	variable CohesiveShearFractureEnergy1 ""
 	variable CohesiveShearFractureEnergy2 ""
 	variable CohesivePairs {}
+	variable PreserveExistingMaterials 0
 	variable Supportminlist [list]
 	variable Supportmaxlist [list]
 	variable LoadSet "跨距"

@@ -1,5 +1,15 @@
 # 发布记录
 
+## 0.3.11（本地人工指令优先、已有材料保留与单方向/场输出可配，未发布）
+
+- `parameters` 白名单新增 3 项人工指令覆盖参数（默认均保持原有行为向后兼容）：
+  - `preserve_existing_materials`（布尔，默认 `false`）：开启后跳过 `MaterialMapping.csv` 查表、`*-TM-*` 命名限制和材料重导入，完全保留人工已在 HM 中赋好的自定义属性与 `ABAQUS_MATERIAL` 材料卡片（如 `NX300`、Drucker-Prager `PBT-40GF` 等），仅核验所有参与组件均已绑定有效属性与材料并补齐/核验 `HOURGLASS_CONTROL`。
+  - `export_directions`（数组，默认 `["FRONT", "BACK"]`）：支持按人工指令选择 `["FRONT"]`、`["BACK"]` 或 `["FRONT", "BACK"]`；`workflow.py`、`3bar_batch.tcl` 与 `CloudDesktopMCP/src/cloud_sim/backend.py` 同步按请求方向验收产物数量与文件名。
+  - `output_stress_strain`（布尔，默认 `true`）：支持按人工指令关闭 `ALL_ALLPHONECOAT_S`（`S/LE/SDEG/STATUS`），同时在 `inp.py` 中对应核验。
+- `3bar_batch.tcl` 修复 `CreateCase 0` 返回失败值 `0` 时未中止报错的隐患，并清理重命名处重复代码。
+- 在 `CreateModel/ThreeBar/SKILL.md`、`CAEToolkit/skills/threebar/SKILL.md` 与 `CAEToolkit/skills/cae-orchestrator/SKILL.md` 中明确写入“实际人工指令优先”规则及按 `export_directions` 核对交付文件数的清理审计标准。
+- 已在本机 HyperMesh 2020 `hmbatch` 完成 3 组件（含非 `-TM-` 命名、`NX300` 及 Drucker-Prager `PBT-40GF` 自定义材料）全流程端到端合成模型验证（`prepare → inspect → execute → 7项全过 → FRONT单方向无S/LE导出 → validate_export`）及缺材料负向拦截验证；完整真实生产模型端到端验收状态不变。
+
 ## 0.3.10（本地 COHESIVE 界面参数化、多金属多对 COHESIVE 与 INP 验收，未发布）
 
 - `parameters` 白名单新增 10 项 COHESIVE 界面参数，默认保持原脚本预设（`cohesive_criterion="MAXS"`、三向起始应力 `35/35/35`、`cohesive_mixed_mode="NONE"`、`cohesive_fracture_energy=0.01`）。

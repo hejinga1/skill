@@ -4,7 +4,7 @@
 
 ## 安装形态与 wheel 边界
 
-**完整 serve / worker / 桥接必须使用源码 ZIP，并通过 `scripts/bootstrap.py` 启动。** 源码 ZIP 包含 `vendor/threebar-assistant`、Tcl 与材料资源；启动器会把它们加入导入路径。`pip install .` 构建的 wheel **只包含 `cloud_sim` Python 包，不包含 vendor ThreeBar 或 Tcl 资源**，因此 wheel 仅适用于已经安装 ThreeBar 0.3.10 的 MCP 客户端（`cloud_sim.client`）。不要把 wheel 当作完整云桌面后端安装包，也不要直接使用 wheel 的 `cloud-simulation` 控制台入口启动 serve/worker；完整后端统一使用：
+**完整 serve / worker / 桥接必须使用源码 ZIP，并通过 `scripts/bootstrap.py` 启动。** 源码 ZIP 包含 `vendor/threebar-assistant`、Tcl 与材料资源；启动器会把它们加入导入路径。`pip install .` 构建的 wheel **只包含 `cloud_sim` Python 包，不包含 vendor ThreeBar 或 Tcl 资源**，因此 wheel 仅适用于已经安装 ThreeBar 0.3.11 的 MCP 客户端（`cloud_sim.client`）。不要把 wheel 当作完整云桌面后端安装包，也不要直接使用 wheel 的 `cloud-simulation` 控制台入口启动 serve/worker；完整后端统一使用：
 
 ```powershell
 python scripts/bootstrap.py --config D:/CloudSimPrivate/cloud.toml serve
@@ -70,7 +70,7 @@ $py = '.\.venv\Scripts\python.exe'
 ## 交付范围
 
 - 新项目：`src/cloud_sim/`，8个 MCP 工具、HTTP协议、持久队列和人工审批。
-- 云端后端：`vendor/threebar-assistant/`（已从 `CreateModel/ThreeBar` 0.3.10 同步，保留MIT许可和原说明），包含源码/测试/配置示例/Tcl/材料资源文件。
+- 云端后端：`vendor/threebar-assistant/`（已从 `CreateModel/ThreeBar` 0.3.11 同步，保留MIT许可和原说明），包含源码/测试/配置示例/Tcl/材料资源文件。
 - 软件不随包：Python解释器、HyperMesh、SimLab、Abaqus模板与许可证需目标机安装。
 - 不包含用户模型、TeamX凭据、云端 agent.key、运行数据库或机器专属配置。
 - 不自动接入力学工作台→TeamX派发桥；本项目解决数字员工调用云桌面工具，页面派发仍是单独集成。
@@ -81,4 +81,4 @@ $py = '.\.venv\Scripts\python.exe'
 python scripts/check.py
 ```
 
-测试使用合成文本和伪软件执行器，不启动 HyperMesh、不提交计算。桥接检查包含真实 stdio MCP 初始化与工具发现。ThreeBar pytest 回归、MCP 协议发现及离线门禁/传输测试通过不代表真实云桌面许可证或建模成功。ThreeBar 0.3.10 文档明确真实 HM/STEP 端到端尚未验收；迁移后需用获准的模型单独验收。
+测试使用合成文本和伪软件执行器，不启动 HyperMesh、不提交计算。桥接检查包含真实 stdio MCP 初始化与工具发现。ThreeBar pytest 回归、MCP 协议发现及离线门禁/传输测试通过不代表真实云桌面许可证或建模成功。ThreeBar 0.3.11 文档明确真实 HM/STEP 端到端尚未验收；迁移后需用获准的模型单独验收。

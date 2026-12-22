@@ -169,6 +169,14 @@ MCP 服务需由目标 Agent 在执行机安装并登记；不同 OS 的客户�
   - 检测失败自动清理临时集合，且拒绝覆盖非 `SURFACE_ELEMENT` 同名集合；`rename_plastic_to` 与 `export_inp` 前缀纠偏同步覆盖 `cohesive_pairs`。
 - `inp.py` 扩展只读核验 `*SURFACE INTERACTION, NAME=COHESIVE` 作用域下的 `*COHESIVE BEHAVIOR`、`*DAMAGE INITIATION` 与 `*DAMAGE EVOLUTION`（不与 `*MATERIAL` 损伤块混淆），以及 `*CONTACT PROPERTY ASSIGNMENT` 的全局摩擦行、COHESIVE 配对数、表面定义存在性与配对匹配，结果写入 `inp_validation.cohesive`。
 
+## 0.3.11 人工指令优先、已有材料保留与单方向/场输出可配
+
+- `parameters` 新增 3 项可选覆盖开关（默认值与旧行为一致）：
+  - `preserve_existing_materials`（默认 `false`）：为 `true` 时跳过 `MaterialMapping.csv` 映射表查表、`*-TM-*` 命名检查与材料重导入，完全保留人工在 HM 中已赋好的自定义材料与属性，仅核验所有参与组件均已绑定有效属性与 `ABAQUS_MATERIAL` 材料并补齐 `HOURGLASS_CONTROL`。
+  - `export_directions`（默认 `["FRONT", "BACK"]`）：支持 `["FRONT"]`、`["BACK"]` 或 `["FRONT", "BACK"]`；执行端、CloudDesktopMCP 与 INP 验收同步按计划方向核验。
+  - `output_stress_strain`（默认 `true`）：为 `false` 时关闭 `ALL_ALLPHONECOAT_S`（`S/LE/SDEG/STATUS`），INP 验收同步要求 `U/PEEQ` 存在且 `S/LE` 不输出。
+- `3bar_batch.tcl` 检查 `CreateCase 0` 返回值，避免建工况内部失败被静默吞掉。
+
 ## 测试
 
 ```powershell

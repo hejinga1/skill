@@ -31,7 +31,10 @@ DEFAULT_PARAMETERS = {"rod_mode": "跨距", "rod_distance": 140, "rod_diameter":
                       "cohesive_power": None,
                       "cohesive_normal_fracture_energy": None,
                       "cohesive_shear_fracture_energy_1": None,
-                      "cohesive_shear_fracture_energy_2": None}
+                      "cohesive_shear_fracture_energy_2": None,
+                      "preserve_existing_materials": False,
+                      "export_directions": ["FRONT", "BACK"],
+                      "output_stress_strain": True}
 COHESIVE_MIXED_FIELDS = ("cohesive_power", "cohesive_normal_fracture_energy",
                          "cohesive_shear_fracture_energy_1", "cohesive_shear_fracture_energy_2")
 CHECK_NAMES = ("mesh", "material", "connect", "rod", "load", "output", "template")
@@ -62,6 +65,15 @@ def _parameters(values: dict | None) -> dict:
     if unknown:
         raise WorkflowError("unknown case parameters: " + ", ".join(sorted(unknown)))
     result = {**DEFAULT_PARAMETERS, **received}
+    for field in ("preserve_existing_materials", "output_stress_strain"):
+        if type(result[field]) is not bool:
+            raise WorkflowError(f"{field} must be a boolean")
+    directions = result["export_directions"]
+    if (not isinstance(directions, list) or not directions
+            or any(item not in ("FRONT", "BACK") for item in directions)
+            or len(set(directions)) != len(directions)):
+        raise WorkflowError("export_directions must be a nonempty list of unique FRONT/BACK values")
+    result["export_directions"] = list(directions)
     for field, choices in (("rod_mode", ("跨距", "边距")),
                            ("load_type", ("加载位移", "加载力")),
                            ("cohesive_criterion", ("MAXS", "QUADS")),
@@ -704,8 +716,11 @@ class ThreeBar:
                                                **cohesive_payload,
                                                **({"participate": plan["participate"]} if plan["participate"] is not None else {})})
         paths = [Path(f) for f in exported.get("inp_files", [])]
+        expected_directions = set(case_parameters["export_directions"])
         directions = {direction for path in paths for direction in ("FRONT", "BACK") if "_" + direction + "_" in path.stem.upper()}
-        valid_paths = (len(paths) == 2 and len({p.resolve() for p in paths}) == 2 and directions == {"FRONT", "BACK"}
+        valid_paths = (len(paths) == len(expected_directions)
+                       and len({p.resolve() for p in paths}) == len(expected_directions)
+                       and directions == expected_directions
                        and all(p.is_file() and not p.is_symlink() and p.stat().st_size > 0 and p.suffix.lower() == ".inp"
                                for p in paths))
         if exported.get("status") != "ok" or not valid_paths:

@@ -321,7 +321,11 @@ def validate_export(path, parameters, direction, *, cohesive_pairs=None):
                 require(same(number(context.get('TIME INTERVAL','')),parameters['output_field_interval']),'Field sampling interval differs from the plan')
     require(('U3' in history or 'U' in history) and ('RF3' in history or 'RF' in history),'Reference displacement/reaction history is missing')
     require(history_interval is not None and same(number(history_interval),parameters['output_history_interval']),'History interval differs from the plan')
-    require({'U','S','LE','PEEQ'}<=field,'Required field output variables are missing')
+    if parameters.get('output_stress_strain', True):
+        require({'U','S','LE','PEEQ'}<=field,'Required field output variables are missing')
+    else:
+        require({'U','PEEQ'}<=field,'Required field output variables are missing')
+        require(not ({'S','LE'}&field),'Stress/strain field outputs must be absent when output_stress_strain is false')
     cohesive=_validate_cohesive(blocks,parameters,require,surfaces=summary['surfaces'],cohesive_pairs=cohesive_pairs)
     if errors:raise InpError('; '.join(dict.fromkeys(errors)))
     return {'status':'passed','scope':summary['scope'],'solver_ready':False,'sha256':summary['sha256'],

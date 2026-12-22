@@ -1,5 +1,5 @@
 name: threebar-native
-version: 0.3.10
+version: 0.3.11
 description: "Optional standalone Hermes tools for staged three-point-bend modelling."
 kind: backend
 provides_tools:

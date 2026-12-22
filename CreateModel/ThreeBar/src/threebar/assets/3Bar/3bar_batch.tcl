@@ -511,7 +511,13 @@ proc ::Batch::ApplyCaseParams {} {
     set ::ThreeRodBend::CohesiveShearFractureEnergy1 [::Batch::Get cohesive_shear_fracture_energy_1 ""]
     set ::ThreeRodBend::CohesiveShearFractureEnergy2 [::Batch::Get cohesive_shear_fracture_energy_2 ""]
     set cohesiveCfg [::ThreeRodBend::CohesiveConfig]
-    set ::ThreeRodBendStep1::OutputS 1
+    set ::ThreeRodBend::PreserveExistingMaterials [expr {
+        [string tolower [::Batch::Get preserve_existing_materials "false"]] in {true 1 yes}
+    }]
+    set outputStressStrain [expr {
+        !([string tolower [::Batch::Get output_stress_strain "true"]] in {false 0 no})
+    }]
+    set ::ThreeRodBendStep1::OutputS $outputStressStrain
     set ::ThreeRodBendStep1::OutputU 1
     set ::ThreeRodBendStep1::OutputHistory 1
     set ::ThreeRodBendStep1::OutputMID 1
@@ -521,8 +527,27 @@ proc ::Batch::ApplyCaseParams {} {
     set ::ThreeRodBendStep1::OutputMIDInterval [::Batch::Get output_field_interval "0.1"]
     set ::ThreeRodBendStep1::OutputCOHESIVEInterval [::Batch::Get output_field_interval "0.1"]
     set ::ThreeRodBendStep1::OutputHistoryInterval [::Batch::Get output_history_interval "0.01"]
-    set ::ThreeRodBendStep1::ExportFront 1
-    set ::ThreeRodBendStep1::ExportBack 1
+    set requestedDirs [::Batch::GetList export_directions]
+    if {[llength $requestedDirs] > 0} {
+        set ::ThreeRodBendStep1::ExportFront 0
+        set ::ThreeRodBendStep1::ExportBack 0
+        foreach dir $requestedDirs {
+            set upper [string toupper [string trim $dir]]
+            if {$upper eq "FRONT"} {
+                set ::ThreeRodBendStep1::ExportFront 1
+            } elseif {$upper eq "BACK"} {
+                set ::ThreeRodBendStep1::ExportBack 1
+            } else {
+                error "未知导出方向：$dir（仅支持 FRONT / BACK）"
+            }
+        }
+        if {!$::ThreeRodBendStep1::ExportFront && !$::ThreeRodBendStep1::ExportBack} {
+            error "export_directions 至少需要指定一个有效方向（FRONT / BACK）"
+        }
+    } else {
+        set ::ThreeRodBendStep1::ExportFront 1
+        set ::ThreeRodBendStep1::ExportBack 1
+    }
     set ::ThreeRodBendStep1::SubmitJob 0
     set ::ThreeRodBendStep1::ParamChangeOption 1
 
@@ -889,16 +914,6 @@ proc ::Batch::ActionBuildCase {} {
             }
             set ::ThreeRodBend::CohesivePairs $updatedPairs
         }
-        if {[llength $::ThreeRodBend::CohesivePairs] > 0} {
-            set updatedPairs {}
-            foreach pair $::ThreeRodBend::CohesivePairs {
-                lassign $pair compA compB
-                if {$compA eq $old} { set compA $renameTo }
-                if {$compB eq $old} { set compB $renameTo }
-                lappend updatedPairs [list $compA $compB]
-            }
-            set ::ThreeRodBend::CohesivePairs $updatedPairs
-        }
         # 同步组件表里的行，否则后续检查仍按旧名找
         foreach item [.batchTree1 children {}] {
             set values [.batchTree1 item $item -values]
@@ -916,23 +931,32 @@ proc ::Batch::ActionBuildCase {} {
         # 新名字不存在时会新建一个 props（mat_pro.tcl:636-638），组件仍指向旧的，
         # 于是检查报 propertyid 从属关系不一致。所以这里显式同步旧实体。
         ::Batch::RenameMaterialEntities $old $renameTo
-        if {[catch {::ThreeRodBendStep1::RefreshMaterialProperties} err]} {
-            error "改名后刷新材料属性失败：$err"
+        if {$::ThreeRodBend::PreserveExistingMaterials} {
+            if {[catch {::ThreeRodBendStep1::ValidateAndPreserveMaterials} err]} {
+                error "改名后核验保留材料失败：$err"
+            }
+            ::Batch::Log INFO "改名后已同步 props/mats 并保留既有材料"
+        } else {
+            if {[catch {::ThreeRodBendStep1::RefreshMaterialProperties} err]} {
+                error "改名后刷新材料属性失败：$err"
+            }
+            ::Batch::Log INFO "改名后已同步 props/mats 并刷新材料属性"
         }
-        ::Batch::Log INFO "改名后已同步 props/mats 并刷新材料属性"
     }
 
-    # 网格简称必须为 TM（SKILL.md 规定只支持 C3D10M / 复杂四面体）
-    set badMesh {}
-    foreach item [.batchTree1 children {}] {
-        lassign [.batchTree1 item $item -values] nm mark meshShort __mat
-        if {$mark ne "☑"} { continue }
-        if {![string equal -nocase $meshShort "TM"]} {
-            lappend badMesh "$nm（网格简称 $meshShort）"
+    # 默认模式下网格简称必须为 TM；人工明确启用 preserve_existing_materials 时尊重模型实际命名与材料。
+    if {!$::ThreeRodBend::PreserveExistingMaterials} {
+        set badMesh {}
+        foreach item [.batchTree1 children {}] {
+            lassign [.batchTree1 item $item -values] nm mark meshShort __mat
+            if {$mark ne "☑"} { continue }
+            if {![string equal -nocase $meshShort "TM"]} {
+                lappend badMesh "$nm（网格简称 $meshShort）"
+            }
         }
-    }
-    if {[llength $badMesh] > 0} {
-        error "以下参与组件的网格简称不是 TM：\n[join $badMesh \n]"
+        if {[llength $badMesh] > 0} {
+            error "以下参与组件的网格简称不是 TM：\n[join $badMesh \n]"
+        }
     }
 
     # 副本路径
@@ -953,9 +977,16 @@ proc ::Batch::ActionBuildCase {} {
         lappend steps 外部网格检查
 
         # 第 3 步 材料属性
-        ::Batch::Log INFO "== 材料属性 =="
-        if {[catch {::ThreeRodBendStep1::RefreshMaterialProperties} err]} {
-            error "刷新材料属性失败：$err"
+        if {$::ThreeRodBend::PreserveExistingMaterials} {
+            ::Batch::Log INFO "== 材料属性（保留人工已有材料，不按映射表覆盖）=="
+            if {[catch {::ThreeRodBendStep1::ValidateAndPreserveMaterials} err]} {
+                error "保留已有材料检查失败：$err"
+            }
+        } else {
+            ::Batch::Log INFO "== 材料属性 =="
+            if {[catch {::ThreeRodBendStep1::RefreshMaterialProperties} err]} {
+                error "刷新材料属性失败：$err"
+            }
         }
         lappend steps 材料属性
 
@@ -974,8 +1005,13 @@ proc ::Batch::ActionBuildCase {} {
 
         # 第 5 步 工况（删未参与组件 → 清案例层 → 建杆/载荷/输出）
         ::Batch::Log INFO "== 建立工况 =="
-        if {[catch {::ThreeRodBendStep1::CreateCase 0} err]} {
+        if {[catch {set caseOk [::ThreeRodBendStep1::CreateCase 0]} err]} {
             error "建立工况失败：$err"
+        }
+        if {!$caseOk} {
+            set detail [string trim $::ThreeRodBendStep1::LastCreateCaseErrorInfo]
+            if {$detail eq ""} { set detail $::ThreeRodBendStep1::StatusText }
+            error "建立工况失败：$detail"
         }
         lappend steps 工况设置
     } else {
