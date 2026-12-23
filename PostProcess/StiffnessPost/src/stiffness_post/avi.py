@@ -63,7 +63,9 @@ def verify_avi(data):
     for index, stream in enumerate(stream_lists):
         parts = list(chunks(stream))
         sh = [p for t,p in parts if t == b'strh']
-        if len(sh) != 1 or len(sh[0]) < 56:
+        if len(sh) != 1 or len(sh[0]) < 48:
+            raise ValueError('AVI stream header is incomplete')
+        if len(sh[0]) < 56 and not (sh[0][:4] == b'vids' and sh[0][4:8] == b'MRLE'):
             raise ValueError('AVI stream header is incomplete')
         if sh[0][:4] != b'vids':
             continue

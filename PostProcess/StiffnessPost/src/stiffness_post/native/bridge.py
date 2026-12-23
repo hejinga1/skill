@@ -10,11 +10,44 @@ import runpy
 import sys
 import traceback
 
-_DIAGNOSTICS = runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'diagnostics.py'),
-                             run_name='stiffness_diagnostics')
+try:
+    _NUMERIC_TYPES = (int, float, long)
+except NameError:
+    _NUMERIC_TYPES = (int, float)
+
+
+def _resource_directory():
+    """Locate sibling resources when Abaqus executes this file without __file__."""
+    candidates = [globals().get('__file__')] + list(sys.argv)
+    for candidate in candidates:
+        if not candidate:
+            continue
+        path = os.path.abspath(str(candidate))
+        if os.path.basename(path).lower() in {'bridge.py', 'run.py'} and os.path.isfile(path):
+            return os.path.dirname(path)
+    raise RuntimeError('Cannot locate stiffness native resources from the Abaqus script path')
+
+
+def _load_namespace(path, name):
+    """Execute into a persistent namespace without inheriting caller future flags."""
+    namespace = {'__name__': name, '__file__': path}
+    with open(path, 'rb') as stream:
+        code = compile(stream.read(), path, 'exec', 0, True)
+    eval(code, namespace)
+    return namespace
+
+
+def _isfinite(value):
+    return not math.isnan(value) and not math.isinf(value)
+
+
+_RESOURCE_DIRECTORY = _resource_directory()
+_DIAGNOSTICS = _load_namespace(os.path.join(_RESOURCE_DIRECTORY, 'diagnostics.py'),
+                               'stiffness_diagnostics')
+
 
 def load_legacy():
-    return runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'legacy_post.py'), run_name='stiffness_legacy')
+    return _load_namespace(os.path.join(_RESOURCE_DIRECTORY, 'legacy_post.py'), 'stiffness_legacy')
 
 
 def install_safe_curve_export(legacy, native_directory):
@@ -71,12 +104,17 @@ def inspect(odb, params, legacy):
     proposed = None
     error = ''
     try:
-        selected = legacy['_select_history_outputs'](odb, params.get('step_name', ''), params.get('node_set', 'REF-LOADROD'), params.get('displacement_node_set', ''))
+        selected = legacy['_select_history_outputs'](
+            odb,
+            legacy['_abaqus_text'](params.get('step_name', '')),
+            legacy['_abaqus_text'](params.get('node_set', 'REF-LOADROD')),
+            legacy['_abaqus_text'](params.get('displacement_node_set', '')),
+        )
         force = [row for row in sets if row['name'].upper() == selected['force_node_set'].upper()]
         displacement = [row for row in sets if row['name'].upper() == selected['displacement_node_set'].upper()]
         if len(force) != 1 or len(displacement) != 1 or force[0]['node_count'] != 1 or displacement[0]['node_count'] != 1:
             raise ValueError('Choose a qualified single-reference-node set; no implicit multi-node aggregation')
-        step = odb.steps[selected['step_name']]
+        step = odb.steps[legacy['_abaqus_text'](selected['step_name'])]
         rf_candidates = legacy['_history_output_candidates'](step, 'RF3', force[0]['name'], force[0]['identities'])
         if len([candidate for candidate in rf_candidates if candidate[0] > 0]) > 1:
             raise ValueError('RF3 region choice is ambiguous before CF3 fallback; explicit selection required')
@@ -146,24 +184,27 @@ def exact_selection(odb, selection, legacy):
     if len(force_sets) != 1 or len(displacement_sets) != 1 or force_sets[0]['node_count'] != 1 or displacement_sets[0]['node_count'] != 1:
         raise ValueError('Selection requires unique single-reference-node sets')
     force_set, displacement_set = force_sets[0], displacement_sets[0]
-    step = odb.steps[selection['step_name']]
-    force = step.historyRegions[selection['force_region']]
-    displacement = step.historyRegions[selection['displacement_region']]
-    require_history_identity(selection['force_region'], force, force_set)
-    require_history_identity(selection['displacement_region'], displacement, displacement_set)
+    step_name = legacy['_abaqus_text'](selection['step_name'])
+    force_region_key = legacy['_abaqus_text'](selection['force_region'])
+    displacement_region_key = legacy['_abaqus_text'](selection['displacement_region'])
+    step = odb.steps[step_name]
+    force = step.historyRegions[force_region_key]
+    displacement = step.historyRegions[displacement_region_key]
+    require_history_identity(force_region_key, force, force_set)
+    require_history_identity(displacement_region_key, displacement, displacement_set)
     key = legacy['_history_output_key'](force.historyOutputs, 'RF3')
-    output = 'RF3'
+    output = legacy['_abaqus_text']('RF3')
     if key is None or legacy['_history_output_is_zero'](force.historyOutputs[key]):
         alternate = legacy['_history_output_key'](force.historyOutputs, 'CF3')
         if alternate is not None:
-            key, output = alternate, 'CF3'
+            key, output = alternate, legacy['_abaqus_text']('CF3')
     u3 = legacy['_history_output_key'](displacement.historyOutputs, 'U3')
     if key is None or u3 is None:
         raise ValueError('Selected regions lack RF3/CF3 or U3; inspect/select again')
-    return {'step_name': selection['step_name'], 'force_region_key': selection['force_region'], 'force_region': force,
-            'force_key': key, 'force_output': output, 'force_node_set': force_set['name'],
-            'displacement_region_key': selection['displacement_region'], 'displacement_region': displacement,
-            'u3_key': u3, 'displacement_node_set': displacement_set['name'],
+    return {'step_name': step_name, 'force_region_key': force_region_key, 'force_region': force,
+            'force_key': key, 'force_output': output, 'force_node_set': legacy['_abaqus_text'](force_set['name']),
+            'displacement_region_key': displacement_region_key, 'displacement_region': displacement,
+            'u3_key': u3, 'displacement_node_set': legacy['_abaqus_text'](displacement_set['name']),
             'u3_range': legacy['_output_value_range'](displacement.historyOutputs[u3])}
 
 
@@ -171,7 +212,7 @@ def require_finite_history(data):
     for item in data:
         if len(item) >= 2:
             values = (float(item[0]), float(item[1]))
-            if not all(math.isfinite(value) for value in values):
+            if not all(_isfinite(value) for value in values):
                 raise _DIAGNOSTICS['ODBValidationError']('History time and force values must be finite (non-finite time/force)')
 
 
@@ -182,18 +223,18 @@ def require_finite_result(value):
     optional_peaks = ('cracking_limit_force_n', 'cracking_peak_time', 'cracking_peak_displacement_mm')
     for key in optional_peaks:
         number = summary.get(key)
-        if number is not None and (type(number) not in (int, float) or not math.isfinite(number)):
+        if number is not None and (type(number) not in _NUMERIC_TYPES or not _isfinite(number)):
             raise _DIAGNOSTICS['ODBValidationError']('Native peak value must be finite or None: ' + key)
     for key in ('cutoff_frequency_hz', 'intercept'):
         number = summary.get(key, 0)
-        if type(number) not in (int, float) or not math.isfinite(number):
+        if type(number) not in _NUMERIC_TYPES or not _isfinite(number):
             raise _DIAGNOSTICS['ODBValidationError']('Native numerical value must be finite: ' + key)
     history = value.get('history_data')
     if not isinstance(history, (list, tuple)) or not history:
         raise _DIAGNOSTICS['ODBValidationError']('Native result history is incomplete')
     for row in history:
         if (not isinstance(row, (list, tuple)) or len(row) != 5
-                or any(type(number) not in (int, float) or not math.isfinite(number) for number in row[:4])):
+                or any(type(number) not in _NUMERIC_TYPES or not _isfinite(number) for number in row[:4])):
             raise _DIAGNOSTICS['ODBValidationError']('Native history values must be finite')
 
 
@@ -215,7 +256,11 @@ def main():
     arguments = sys.argv[1:]
     if '--' in arguments:
         arguments = arguments[arguments.index('--') + 1:]
-    path = next(value for value in arguments if str(value).lower().endswith('.json') and os.path.isfile(value))
+    path = next((value for value in arguments if os.path.basename(str(value)).lower() in ('request.json', 'request.jso') and os.path.isfile(value)), None)
+    if path is None:
+        path = next((value for value in arguments if str(value).lower().endswith('.json') and os.path.isfile(value)), None)
+    if path is None:
+        raise RuntimeError('No request.json argument was provided to the Abaqus bridge: ' + repr(sys.argv))
     with io.open(path, 'r', encoding='utf-8-sig') as stream:
         request = json.load(stream)
     result = {'success': False, 'job_id': request['job_id'], 'input_sha256': request['input_sha256'],
@@ -238,8 +283,10 @@ def main():
                 checked = _DIAGNOSTICS['inspect_odb_diagnostics'](odb)
                 _DIAGNOSTICS['require_odb_validation'](checked)
                 validation.update(checked)
+                history_regions = odb.steps[legacy['_abaqus_text'](selection['step_name'])].historyRegions
                 for output_key in ('RF3', 'CF3', 'U3'):
-                    for region_key, region in odb.steps[selection['step_name']].historyRegions.items():
+                    for region_key in list(history_regions.keys()):
+                        region = history_regions[region_key]
                         output = legacy['_history_output_key'](region.historyOutputs, output_key)
                         if output is not None:
                             require_finite_history(region.historyOutputs[output].data)
@@ -248,7 +295,7 @@ def main():
             g['_select_history_outputs'] = checked_selection
             peak_function = legacy['_initial_linear_peak']
             peak_code = getattr(peak_function, '__code__', getattr(peak_function, 'func_code', None))
-            source = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'legacy_post.py')
+            source = os.path.join(_RESOURCE_DIRECTORY, 'legacy_post.py')
             with io.open(source, 'r', encoding='utf-8') as stream:
                 fallback_lines = set(index + 1 for index, line in enumerate(stream) if line.strip() == 'return series[fallback_index]')
             trace = {'fallback': None}

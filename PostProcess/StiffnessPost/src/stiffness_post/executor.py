@@ -4,7 +4,9 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
+import psutil
 import shutil
 import subprocess
 import time
@@ -30,6 +32,16 @@ def code_digest():
         if path.is_file() and path.suffix in {".py", ".ps1", ".mjs", ".pptx"}:
             h.update(path.relative_to(root).as_posix().encode()); h.update(path.read_bytes())
     return h.hexdigest()
+
+
+def native_environment():
+    """Keep the toolkit Python 3 environment out of Abaqus Python 2."""
+    environment = os.environ.copy()
+    environment.pop('PYTHONPATH', None)
+    environment.pop('PYTHONHOME', None)
+    environment['PYTHONNOUSERSITE'] = '1'
+    environment['PYTHONDONTWRITEBYTECODE'] = '1'
+    return environment
 
 
 class ExecutionError(RuntimeError):
@@ -59,22 +71,62 @@ class ProcessRunner:
                 proc.kill(); proc.wait(timeout=20)
                 raise ExecutionError("PROCESS_IDENTITY_UNAVAILABLE", "Process identity was not recorded; no output acceptance")
             started = time.monotonic()
+            children = {}
+            def record_children():
+                try:
+                    parent = psutil.Process(proc.pid)
+                    descendants = parent.children(recursive=True)
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    return
+                for child in descendants:
+                    child_identity = process_identity(child.pid)
+                    if child_identity:
+                        children[child.pid] = child_identity
+            def stop_tracked_children():
+                for pid, child_identity in list(children.items()):
+                    terminate_owned(pid, child_identity)
+                    children.pop(pid, None)
             try:
-                atomic_json(folder / "process.json", {"pid": proc.pid, "identity": identity})
+                atomic_json(folder / "process.json", {"pid": proc.pid, "identity": identity, "children": []})
                 while proc.poll() is None:
+                    record_children()
                     code = "CANCELLED" if self.cancelled() else "TIMEOUT" if time.monotonic() - started > timeout else None
                     if code:
                         terminate_owned(proc.pid, identity)
                         proc.wait(timeout=20)
+                        stop_tracked_children()
                         raise ExecutionError(code, "Owned process stopped; see its private diagnostic log")
                     time.sleep(0.05)
+                record_children()
+                atomic_json(folder / "process.json", {"pid": proc.pid, "identity": identity,
+                              "children": [{"pid": pid, "identity": child_identity} for pid, child_identity in children.items()]})
             except BaseException as exc:
                 try:
                     if proc.poll() is None:
                         terminate_owned(proc.pid, identity); proc.wait(timeout=20)
+                    stop_tracked_children()
                 except Exception as cleanup:
                     raise ExecutionError("PROCESS_CLEANUP_FAILED", str(cleanup)) from exc
                 raise
+            deadline = time.monotonic() + 60
+            while children and time.monotonic() < deadline:
+                if self.cancelled():
+                    try:
+                        stop_tracked_children()
+                    except Exception as cleanup:
+                        raise ExecutionError("PROCESS_CLEANUP_FAILED", str(cleanup)) from cleanup
+                    raise ExecutionError("CANCELLED", "Cancelled while waiting for owned native child processes")
+                for pid, child_identity in list(children.items()):
+                    if process_identity(pid) != child_identity:
+                        children.pop(pid, None)
+                if children:
+                    time.sleep(0.05)
+            if children:
+                try:
+                    stop_tracked_children()
+                except Exception as cleanup:
+                    raise ExecutionError("PROCESS_CLEANUP_FAILED", str(cleanup)) from cleanup
+                raise ExecutionError("PROCESS_CLEANUP_FAILED", "Owned native child processes did not exit after SMALauncher")
         if self.cancelled():
             raise ExecutionError("CANCELLED", "Cancelled before accepting output")
         return subprocess.CompletedProcess(command, proc.returncode, "", "")
@@ -123,11 +175,22 @@ class NativeExecutor:
                    "result_path": str(short_path(result_path)), "numeric_path": str(short_path(numeric_path))}
         request_path = folder / "request.json"
         atomic_json(request_path, request)
+        bridge_path = short_path(resources / "bridge.py")
+        wrapper_path = resources / "run.py"
+        wrapper_path.write_text(
+            "# -*- coding: mbcs -*-\n"
+            "__file__ = %r\n"
+            "with open(__file__, 'rb') as _stiffness_stream:\n"
+            "    _stiffness_code = compile(_stiffness_stream.read(), __file__, 'exec', 0, True)\n"
+            "eval(_stiffness_code, globals())\n" % (str(bridge_path),),
+            encoding="mbcs" if os.name == "nt" else "utf-8",
+        )
         runner = ProcessRunner(folder / "diagnostics", self.cancelled)
         failure = None
         try:
-            result = runner.run([self.config.abaqus_executable, "cae", "noGUI=" + str(short_path(resources / "bridge.py")),
-                                 "--", str(short_path(request_path))], self.config.timeout_seconds, cwd=short_path(folder))
+            result = runner.run([self.config.abaqus_executable, "cae", "noGUI=" + str(short_path(wrapper_path)),
+                                 "--", str(short_path(folder) / "request.json")], self.config.timeout_seconds,
+                                cwd=short_path(folder), environment=native_environment())
         except ExecutionError as exc:
             if action != 'analysis' or exc.code not in {'CANCELLED', 'TIMEOUT', 'PROCESS_CLEANUP_FAILED'}:
                 raise
@@ -145,16 +208,33 @@ class NativeExecutor:
                     receipts.append(value)
                 elif tagged and value.get('error_code') == 'ODB_VALIDATION_FAILED':
                     invalid = ExecutionError('ODB_VALIDATION_FAILED', value.get('error', 'ODB solver validation failed'))
+                elif tagged:
+                    trace = str(value.get('traceback', '')).strip().splitlines()
+                    detail = str(value.get('error', 'Native bridge failed'))
+                    if trace:
+                        detail += ': ' + ' | '.join(trace[-8:])
+                    invalid = ExecutionError(str(value.get('error_code', 'NATIVE_FAILED')), detail)
             except ExecutionError as exc:
                 invalid = exc
             except (OSError, ValueError, KeyError, TypeError):
                 pass
+        def _native_diagnostic_summary():
+            diagnostics = []
+            for path in (folder / "abaqus.rpy", folder / "diagnostics" / "process_001" / "stdout.log"):
+                if path.is_file():
+                    text = path.read_text(encoding="mbcs" if os.name == "nt" else "utf-8", errors="replace")
+                    markers = [line for line in text.splitlines() if line.startswith("#*") or "Error" in line or "Traceback" in line]
+                    if markers:
+                        diagnostics.append(path.name + ": " + " | ".join(markers[-12:]))
+            return "; ".join(diagnostics)
+
         if not receipts:
             if failure:
                 raise failure
             if invalid:
                 raise invalid
-            raise ExecutionError("NATIVE_RECEIPT_FAILED", "No valid tagged native result; diagnostics retained")
+            detail = _native_diagnostic_summary()
+            raise ExecutionError("NATIVE_RECEIPT_FAILED", "No valid tagged native result; diagnostics retained" + ((": " + detail) if detail else ""))
         value = receipts[0]
         if failure:
             value['summary'].update(animation_status='failed', animation_error=str(failure),
@@ -165,5 +245,11 @@ class NativeExecutor:
         if action == "inspect" and result.returncode:
             raise ExecutionError("INSPECTION_FAILED", "Abaqus inspection exited abnormally")
         if action == "analysis" and (result.returncode or not result_path.is_file()):
-            value["summary"].update(animation_status="failed", animation_error="Native process/checkpoint incomplete; numerical checkpoint retained")
+            detail = _native_diagnostic_summary()
+            message = "Native process/checkpoint incomplete; numerical checkpoint retained"
+            if result.returncode:
+                message += "; SMALauncher return code=%s" % result.returncode
+            if detail:
+                message += "; " + detail
+            value["summary"].update(animation_status="failed", animation_error=message)
         return value

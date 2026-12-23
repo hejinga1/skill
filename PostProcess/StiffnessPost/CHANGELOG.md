@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.4（Abaqus 2022 Python 2.7 实机桥接兼容、MRLE AVI 与失败 inspect 清理修复，未发布）
+
+- `native/bridge.py`：
+  - 新增 `_resource_directory()`（不依赖 Abaqus `noGUI` 中可能缺失的 `__file__`）、`_load_namespace()`（以 `compile(..., 0, True)` 加载同目录脚本，避免 Abaqus Python 2 下 `runpy` 清空模块全局或泄漏 `unicode_literals`，同时**保持 `native/legacy_post.py` 与 `PROVENANCE.json` 按字节完全一致**）、`_isfinite()` 替代 Python 3 专属 `math.isfinite`。
+  - 在 `inspect`、`exact_selection` 与 `checked_selection` 中统一通过 `legacy['_abaqus_text']` 转换 `step_name` / 区域键 / 输出名，并使用 `list(history_regions.keys())` 兼容 Abaqus 仓库对象；放宽 `request.json` / `request.jso` 参数识别。
+- `executor.py`：
+  - 新增 `native_environment()` 清理 `PYTHONPATH` / `PYTHONHOME` 并设置 `PYTHONNOUSERSITE=1`，防止 Abaqus Python 2 加载 Python 3 venv 的 `.pth`；
+  - 使用 Python 2/3 通用 `run.py` 包装器注入 `__file__`，请求路径保持 `short_path(folder) / "request.json"` 避免 `.json` 被 8.3 截断；
+  - `ProcessRunner.run` 通过 `psutil` 跟踪并等待 `SMALauncher` 子进程退出，取消/超时同时终止子进程树；在 `NATIVE_RECEIPT_FAILED` 与 `animation_error` 中回传 `abaqus.rpy` / `stdout.log` 关键错误行。
+- `avi.py`：兼容 Abaqus 2022 输出的 48 字节 `vids`/`MRLE` `strh` 流头，其余流类型与 RIFF/帧数/帧载荷完整性检查保持不变。
+- `delivery.py`：失败 `inspect` 无数值 checkpoint 时允许运行时安全清理（不影响 `analysis` 数值 checkpoint 强校验）；`_require_stopped` 同步核验 `process.json` 中记录的子进程退出。
+- Skill 增加“安全边界内全自动后处理”规则（上游 ODB 哈希一致 + `result_validation=passed` 零错误 + 参考点候选唯一 + 明确 `N/mm/ms` 标准参数 + 新空目录无 GUI 时，工单明确要求自动后处理可直接 `inspect → plan → run --confirmed`）。
+- 已在本机实机验证 Abaqus 2022 `noGUI` + 后台 Office PowerPoint 处理双 24.36 GB 真实三杆弯 ODB（`FANG-107` 产出 12 份登记成果含 5 页 PPT 与 4 份 101 帧 AVI，全部通过 SHA-256 与结构校验；人类播放与物理正确性仍需人工复核）。
+
 ## 0.1.3（本机 Abaqus 自动发现与只读 `software_discovery`，未发布）
 
 - 新增只读软件发现模块 `stiffness_post.software_discovery`，按 `STIFFNESS_POST_ABAQUS_EXECUTABLE` / `ABAQUS_EXECUTABLE` > 配置文件 `software.abaqus_executable` > 本机唯一发现的 `SMALauncher.exe` 顺序解析；多版本返回 `needs_confirmation` 不猜版本。

@@ -72,7 +72,7 @@
       "description": "Identity-scoped Slurm submission and monitoring"
     },
     "stiffness-post": {
-      "version": "0.1.3",
+      "version": "0.1.4",
       "package": "stiffness-post",
       "command": "stiffness-post",
       "command_env": "CAE_STIFFNESS_POST_CMD",

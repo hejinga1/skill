@@ -1,4 +1,4 @@
-# StiffnessPost 0.1.3
+# StiffnessPost 0.1.4
 
 独立GitLab仓库的CI构建/隔离安装和上传边界见[docs/GITLAB.md](docs/GITLAB.md)。CI配置已准备，不表示流水线或新分发包已完成。
 

@@ -16,7 +16,7 @@
 | [FPCMesh](Mesh/FPCMesh/README.md) | 0.1.0 | `fpcmesh`；FPC 薄壁件 Hex8 网格 | 未完成真实端到端验收 |
 | [ThreeBar](CreateModel/ThreeBar/README.md) | 0.3.12 | `threebar-assistant`；三杆弯建模与 INP 导出（支持本机 HyperMesh/模板自动发现） | 已完成 3 组件自定义材料 + 双 COHESIVE + FRONT 单方向合成模型 HyperMesh 2020 `hmbatch` 端到端验证；真实生产模型端到端仍未验收 |
 | [HPCBridge](HPC/HPCBridge/README.md) | 0.2.1 | `hpcbridge`；通用 Slurm 提交、恢复、监控 | 已完成真实 SSH/Slurm 提交冒烟；求解结果未验收 |
-| [StiffnessPost](PostProcess/StiffnessPost/README.md) | 0.1.3 | `stiffness-post`；ODB 数值、导出、动画/PPT（支持本机 Abaqus 自动发现） | 未完成真实 ODB/Office 验收 |
+| [StiffnessPost](PostProcess/StiffnessPost/README.md) | 0.1.4 | `stiffness-post`；ODB 数值、导出、动画/PPT（支持本机 Abaqus 2022 自动发现与 noGUI 桥接） | 已完成真实 Abaqus 2022 noGUI + 后台 PowerPoint 双 24GB ODB 后处理与结构校验；人工播放与物理正确性仍需复核 |
 | [HyperMeshExpert](HyperMeshExpert/README.md) | 0.4.0.dev0 | `hypermesh-expert`；受控 HyperMesh API 检索与原生作业 | 离线/夹具验证，未完成端到端验收 |
 
 版本是本地整改版本，不表示已公开发布或已生成对应 wheel。部署前必须检查实际包版本、源码/资源摘要和隔离安装结果，不使用旧 `dist/` 产物替代当前源码。

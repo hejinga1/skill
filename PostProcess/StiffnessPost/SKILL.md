@@ -1,6 +1,6 @@
 ---
 name: stiffness-post
-version: 0.1.2
+version: 0.1.4
 description: 检查已确认的 Abaqus ODB 刚度，仅交付 PPT、Excel/CSV 和双视角 AVI，任务结束后清理自有中间文件，不提交求解。
 ---
 
@@ -29,7 +29,7 @@ description: 检查已确认的 Abaqus ODB 刚度，仅交付 PPT、Excel/CSV �
 
 1. `runtime_info` 核对配置；未验证实际 Abaqus/Office 条件时不得声称软件可用。
 2. `inspect_odb` 只检查用户指定 ODB；集合/历史区域歧义时选择 qualified 单参考点和精确 region，不做隐式聚合。检查结果保存在私有任务账本，不交付检查 JSON。
-3. `plan_analysis` 展示输入 SHA、选择、参数、代码/模板绑定及新输出目录，确认 N/mm/ms 和本次执行范围。
+3. `plan_analysis` 展示输入 SHA、选择、参数、代码/模板绑定及新输出目录，确认 N/mm/ms 和本次执行范围。当工单已明确授权自动后处理，且同时满足“上游 ODB SHA-256 一致、`result_validation=passed` 且零错误、单参考点候选唯一、明确 `N/mm/ms` 标准参数、新建空输出目录且无 GUI”五项安全条件时，可直接进入第 4 步执行，无需二次等待；任一条件不满足仍须停止报告。
 4. 使用同一计划、`confirmed=true` 调用 `run_analysis`。queued 仅表示提交本机任务；查询 `job_result` 的实际状态。
 5. 仅从 `result.files` 交付已登记成果。完整完成必须同时满足请求阶段通过及 `intermediate_files=cleaned`；partial/failed/cancelled 不冒充完整完成。开裂字段是启发式指标，不是物理损伤证明。
 6. 核对 ODB/历史区域、单位、参数、刚度/峰值和媒体结构的实际证据。结构通过不等于物理正确或已播放；不通过 GUI 打开 PowerPoint 验证，不接管用户已有会话。

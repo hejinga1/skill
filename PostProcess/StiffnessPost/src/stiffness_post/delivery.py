@@ -126,7 +126,7 @@ def prepare_result(job, result):
     marker = Path(job['request']['directory']) / 'delivery.json'
     if marker.is_file() and not _link(marker):
         value['_output_owner'] = json.loads(marker.read_text(encoding='utf-8'))
-    needs_results = bool(value.get('items')) or value.get('numerical_checkpoint_validated') is True
+    needs_results = (bool(value.get('items')) and job.get('operation') != 'inspect') or value.get('numerical_checkpoint_validated') is True
     if not isinstance(value.get('results_data'), dict) and (value.get('results_path') or needs_results):
         registered = checkpoint.load(job)
         if registered is None or (value.get('results_path') and
@@ -169,17 +169,22 @@ def process_directories(job, result=None):
 
 
 def _require_stopped(directory):
+    def check_entry(pid, expected_identity):
+        if type(pid) is not int or pid < 1:
+            raise ValueError('Invalid process ownership record')
+        actual = process_identity(pid)
+        if actual and (not expected_identity or actual == expected_identity):
+            raise ValueError('An owned process is still running; cleanup refused')
+        if actual is None and psutil.pid_exists(pid):
+            raise ValueError('Process exit cannot be proved; cleanup refused')
+
     for name in ('process.json', 'powerpoint-process.json'):
         for path in directory.rglob(name):
             record = json.loads(path.read_text(encoding='utf-8-sig'))
-            pid = record.get('pid')
-            if type(pid) is not int or pid < 1:
-                raise ValueError('Invalid process ownership record')
-            actual = process_identity(pid)
-            if actual and (not record.get('identity') or actual == record['identity']):
-                raise ValueError('An owned process is still running; cleanup refused')
-            if actual is None and psutil.pid_exists(pid):
-                raise ValueError('Process exit cannot be proved; cleanup refused')
+            check_entry(record.get('pid'), record.get('identity'))
+            for child in record.get('children') or []:
+                if isinstance(child, dict):
+                    check_entry(child.get('pid'), child.get('identity'))
 
 
 def finalize_result(job, result):

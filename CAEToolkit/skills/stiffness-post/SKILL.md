@@ -74,6 +74,13 @@ cae run stiffness-post -- run-reports --plan <报告计划JSON> --confirmed --wa
 1. **运行时检查**：读取配置和模板信息，不启动 Abaqus。
 2. **ODB 检查**：`inspect` 读取集合/历史候选，结果保存在私有账本。候选歧义时让用户选择 qualified 单参考点和精确 region。
 3. **分析计划**：`plan` 返回输入 SHA、选择、参数、代码/模板绑定和新输出目录。展示 N/mm/ms 约定与风险，取得本次确认。
+   - **安全边界内免二次确认（自动后处理）**：仅当工单已明确要求自动后处理，且**同时满足**以下 5 条时，`inspect → plan` 通过后可直接执行 `run --confirmed`，无需停下二次等待：
+     1. 输入 ODB 来自本工单上游求解通过且 SHA-256 核验一致的产物；
+     2. `result_validation.status == "passed"` 且 `error_count == 0`；
+     3. 测量参考点/历史区域候选**唯一**（多候选歧义仍强制停止）；
+     4. 工单已明确单位制 `N/mm/ms` 及标准参数（滤波截止频率 `3.0/ms`、拟合区间 `20–140 N`、保留既有峰值逻辑）；
+     5. 输出目录为新建空目录且全程无 GUI。
+   - 任一条件不满足时必须停止并报告真实原因，不得猜测或绕过。
 4. **执行分析**：`run --plan ... --confirmed`。queued 只是本机任务提交。
 5. **读取与收尾**：`result` 检查实际阶段和清理状态，仅从 `result.files` 交付成果。completed 必须满足数值、Excel/CSV、动画、汇总和 PPT 通过且 `intermediate_files=cleaned`。
 6. **重建报告（可选）**：私有账本中的注册数值和最终 AVI 摘要未变时，`plan-reports` → `run-reports` 到新目录；不依赖已删除 JSON，不重复读取 ODB。
