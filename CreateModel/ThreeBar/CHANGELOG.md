@@ -1,5 +1,12 @@
 # 发布记录
 
+## 0.3.15（同步外部完整材料库 195 份卡片：规范化 `PBT40D` 与收录修复版 `NX3000`，未发布）
+
+- 同步主材料库（`Mat/MaterialMapping.csv` 扩展至 196 行，`Mat/ExplicitMat/` 扩展至 195 份 `.inp` 卡片），新增 23 份扩展材料卡（含 `PBT40D.inp`、`NX3000.inp`、`PBT40.inp`、`AL6013HG03.inp`、`ADHE*`、`AL9B/AL5913`、`PBT9B/PBT5913`、`PCB*`、`PMIC*`、`SOC*`、`UFS*`、`S301H.inp`）。
+- 使用规范命名的 `Mat/ExplicitMat/PBT40D.inp`（`*MATERIAL, NAME=PBT40D`，同 H04 Drucker-Prager + Ductile 损伤参数）取代 0.3.14 临时 `PBT-40GF-DP.inp`，与 `MaterialMapping.csv` 第 256 行 `PBT40D` 完全一致。
+- 修复仓库副本 `Mat/ExplicitMat/NX3000.inp` 中缺失的前导 `*` 关键字（`*MATERIAL`、`*DENSITY`、`*ELASTIC`、`*PLASTIC`）并将 `NAME=NX300` 统一为 `NAME=NX3000`（数值保持 `ρ=0.00268, E=75000, ν=0.3, σ_y=270/370 MPa`），同时在 `MaterialMapping.csv` 第 196 行补齐编号 `257` 与类别 `铝合金`。
+- 保留历史 `PBT40G`（`PBT-40GF.inp`）与 `PBT40GCOH`（`PBT-40GF-COHESIVE.inp`）卡片向后兼容；已在 HyperMesh 2020 `hmbatch` 完成 `MID-METAL-TM-AL6013` + `MID-PLASTIC-TM-PBT40D` + `MID-METAL-TM-NX3000` 三组件双 COHESIVE 端到端实机验证。
+
 ## 0.3.14（H04 新塑胶材料独立命名为 `PBT40D` 并恢复历史 `PBT40G`/`PBT40GCOH`，未发布）
 
 - `Mat/MaterialMapping.csv` 新增条目 `235,PBT-40GF-H04-DP,PBT-40GF-DP,PBT40D,塑胶,`，新增 `Mat/ExplicitMat/PBT-40GF-DP.inp`（`*MATERIAL, NAME=PBT-40GF-DP`，H04 线性 Drucker-Prager + 21 点拉伸硬化 + Ductile 损伤 `Gf=0.8`）。

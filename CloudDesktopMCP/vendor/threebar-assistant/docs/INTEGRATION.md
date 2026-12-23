@@ -169,6 +169,10 @@ MCP 服务需由目标 Agent 在执行机安装并登记；不同 OS 的客户�
   - 检测失败自动清理临时集合，且拒绝覆盖非 `SURFACE_ELEMENT` 同名集合；`rename_plastic_to` 与 `export_inp` 前缀纠偏同步覆盖 `cohesive_pairs`。
 - `inp.py` 扩展只读核验 `*SURFACE INTERACTION, NAME=COHESIVE` 作用域下的 `*COHESIVE BEHAVIOR`、`*DAMAGE INITIATION` 与 `*DAMAGE EVOLUTION`（不与 `*MATERIAL` 损伤块混淆），以及 `*CONTACT PROPERTY ASSIGNMENT` 的全局摩擦行、COHESIVE 配对数、表面定义存在性与配对匹配，结果写入 `inp_validation.cohesive`。
 
+## 0.3.15 同步完整材料库（195 份卡片，含 `PBT40D` 与 `NX3000`）
+
+- 同步最新主材料库至 `Mat/`（`MaterialMapping.csv` 196 行、`ExplicitMat/` 195 份 `.inp` 卡片），以规范卡片 `PBT40D.inp`（`*MATERIAL, NAME=PBT40D`）替代临时 `PBT-40GF-DP.inp`，正式收录并修复 `NX3000.inp`（补齐前导 `*` 关键字并修正 `NAME=NX3000`）及 21 份其他扩展材料卡；保留历史 `PBT40G` / `PBT40GCOH` 向后兼容。
+
 ## 0.3.14 H04 新塑胶材料独立简写 `PBT40D`
 
 - `MaterialMapping.csv` 新增简化名 **`PBT40D`** → `Mat/ExplicitMat/PBT-40GF-DP.inp`（`*MATERIAL, NAME=PBT-40GF-DP`，H04 线性 Drucker-Prager + Ductile 损伤 `Gf=0.8`），并设为默认塑胶简写；原有 `PBT40G` / `PBT40GCOH` 恢复历史卡片保持向后兼容。

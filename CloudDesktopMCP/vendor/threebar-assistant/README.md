@@ -1,10 +1,10 @@
-# 3Bar Assistant 0.3.14 — 三杆弯建模与 INP 导出（独立包）
+# 3Bar Assistant 0.3.15 — 三杆弯建模与 INP 导出（独立包）
 
 独立GitLab仓库的CI构建/隔离安装和上传边界见[docs/GITLAB.md](docs/GITLAB.md)。
 
-本地0.3.14整改，未发布：将标定后的 **H04 材料库与 COHESIVE 界面参数**升级为默认材料库与默认预设——新增独立塑胶材料简写 **`PBT40D`**（`Mat/ExplicitMat/PBT-40GF-DP.inp`，`ρ=0.00156, E=6402.19`, 线性 Drucker-Prager + 21 点拉伸硬化 + Ductile 损伤 `Gf=0.8`）并设为默认塑胶简写，更新 `AL6013A-T6.inp`（简写 `AL6013`，`ρ=0.00278, E=67758.5`, 63 点原始塑性表），同时保留历史 `PBT40G`（`PBT-40GF.inp`）与 `PBT40GCOH`（`PBT-40GF-COHESIVE.inp`）不变；默认 COHESIVE 参数为 `QUADS 50/60/60 MPa` + `BK POWER=2.0` + `0.1/0.15/0.15 N/mm`。已在本机 HyperMesh 2020 `hmbatch` 完成 `AL6013` + `PBT40D` 自动材料导入、建三杆、七项全过及 INP 验收。
+本地0.3.15整改，未发布：同步最新外部材料库至 `Mat/`（共 195 份 `.inp` 卡片与 196 行 `MaterialMapping.csv`）——采用规范命名 **`PBT40D`**（`Mat/ExplicitMat/PBT40D.inp`，`*MATERIAL, NAME=PBT40D`，H04 线性 Drucker-Prager + 21 点拉伸硬化 + Ductile 损伤 `Gf=0.8`）替代临时 `PBT-40GF-DP.inp`，正式收录 **`NX3000`**（`Mat/ExplicitMat/NX3000.inp`，已补齐缺失的前导 `*` 关键字并修正 `NAME=NX3000`）及 `PBT40`/`AL6013HG03`/`ADHE*`/`PCB*`/`SOC*`/`UFS*`/`PMIC*`/`S301H` 等共 23 份新增材料卡；保留历史 `PBT40G`（`PBT-40GF.inp`）与 `PBT40GCOH`（`PBT-40GF-COHESIVE.inp`）不变；默认 COHESIVE 参数保持 H04 预设（`QUADS 50/60/60 MPa` + `BK POWER=2.0` + `0.1/0.15/0.15 N/mm`）。已在本机 HyperMesh 2020 `hmbatch` 完成 `MID-METAL-TM-AL6013` + `MID-PLASTIC-TM-PBT40D` + `MID-METAL-TM-NX3000` 三组件双 COHESIVE 端到端验证。
 
-本项目以可移植 Python 核心为唯一执行入口，通过 CLI、stdio MCP 或可选 Hermes 原生插件，为有 HyperMesh 2020/hmbatch 和 Abaqus Explicit 模板的 Windows 执行机提供“上游已网格化模型 → 创建并划分三杆 → 三杆弯 HM 副本 → Abaqus Explicit FRONT/BACK INP”的完整**受控流程**。核心无任何 harness 依赖，可从 GitLab 安装后被任意 Agent 或项目调用；Hermes 原生插件作为可选集成示例位于 `integrations/hermes-plugin/`（未安装/未启用）。不会修改现有 Hermes gateway、插件或 config.yaml；工具默认不在任何 profile 中注册。Tcl、材料/网格/Tie 脚本及 172 份材料卡随仓库分发（`src/threebar/assets/3Bar/`），执行器会把它们复制到一次性工作区，机器专属 `hypermesh.ini` 也只在该工作区生成。
+本项目以可移植 Python 核心为唯一执行入口，通过 CLI、stdio MCP 或可选 Hermes 原生插件，为有 HyperMesh 2020/hmbatch 和 Abaqus Explicit 模板的 Windows 执行机提供“上游已网格化模型 → 创建并划分三杆 → 三杆弯 HM 副本 → Abaqus Explicit FRONT/BACK INP”的完整**受控流程**。核心无任何 harness 依赖，可从 GitLab 安装后被任意 Agent 或项目调用；Hermes 原生插件作为可选集成示例位于 `integrations/hermes-plugin/`（未安装/未启用）。不会修改现有 Hermes gateway、插件或 config.yaml；工具默认不在任何 profile 中注册。Tcl、材料/网格/Tie 脚本及 195 份材料卡随仓库分发（`src/threebar/assets/3Bar/`），执行器会把它们复制到一次性工作区，机器专属 `hypermesh.ini` 也只在该工作区生成。
 
 **接入方先读 [`docs/INTEGRATION.md`](docs/INTEGRATION.md)**：CLI 四阶段流程、MCP 工具表、配置与资源包约定、确认语义与能力边界。
 
@@ -48,7 +48,7 @@ PYTHONPATH=src python -m threebar.cli prepare-case --input 'C:/models/input.hm' 
 
 1. 从 GitLab 克隆或 `pip install` 本项目（脚本/材料资源包已包含在 `src/threebar/assets/3Bar/`，无需外部 `current_scripts` 目录）。
 2. 在目标机安装 Python 3.11+、hmbatch/HyperMesh 2020、Abaqus Explicit 导出模板，从 `config/config.example.toml` **新建本机私有** `config/local.toml`（或者用 `THREEBAR_CONFIG` 指向该文件），填写 `hmbatch_path`、`template_path` 及必要超时。`simlab_path` 仅在上游网格技能或旧自定义资源包仍需要时配置。旧硬编码路径不复制为可执行配置。
-3. 需要替换资源包时设 `THREEBAR_BUNDLE` 或配置 `scripts_dir`；执行器只复制使用，不修改原包。材料映射、172 份材料卡、三类网格与 Tie 脚本仅是资源；用途由原生模型检查确认。
+3. 需要替换资源包时设 `THREEBAR_BUNDLE` 或配置 `scripts_dir`；执行器只复制使用，不修改原包。材料映射、195 份材料卡、三类网格与 Tie 脚本仅是资源；用途由原生模型检查确认。
 4. 运行 `python -m threebar.cli check-dependencies` 自检；MCP 方式另需 `pip install .[mcp]`。安装/注册服务或创建 `local.toml` 前应先确定目标运行 profile，避免触及旧环境。
 
 ## 0.3.1 修复与诊断

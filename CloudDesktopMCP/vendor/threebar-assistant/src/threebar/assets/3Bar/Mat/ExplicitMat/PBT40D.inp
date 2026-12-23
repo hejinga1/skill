@@ -1,11 +1,10 @@
-** H04 FINAL MATERIAL LIBRARY (Source: Mid-frame-3pb-final.inp, 2026-11-16)
-** MaterialMapping short name: PBT40D
-** Units: mm, N, ms, g; stress MPa; density g/mm^3; fracture energy N/mm.
-** PBT: lambda_sigma=0.75, lambda_eps=0.80, compression/tension ratio r=1.5.
+** ThreeBar default PBT40D; H04 PBT calibration retained under the new material name.
+** lambda_sigma=0.75, lambda_eps=0.80, compression/tension ratio r=1.5.
 ** DP friction angle=30.96 deg; flow stress ratio=1.0; dilation angle=0.0 deg.
 ** Ductile initiation: eps_c=0.2 at triaxiality=-1/3;
 ** eps_t=0.01253759 at triaxiality=+1/3. Gf=0.8 N/mm.
-*MATERIAL, NAME=PBT-40GF-DP
+** HyperMesh 2020 may label Drucker-Prager as unsupported but preserves its cards on export.
+*MATERIAL, NAME=PBT40D
 *DENSITY
 0.00156000, 0.0
 *ELASTIC, TYPE = ISOTROPIC

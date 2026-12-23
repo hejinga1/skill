@@ -92,7 +92,7 @@ cae run threebar -- execute-case --plan <ready_to_confirm计划JSON> --confirmed
 | `export_directions` | `["FRONT"]` / `["BACK"]` / `["FRONT","BACK"]`，默认双方向 | 按人工指令指定导出方向 |
 | `output_stress_strain` | 布尔，默认 `true` | 是否输出 `ALL_ALLPHONECOAT_S`（`S/LE/SDEG/STATUS`）；设为 `false` 时仅输出 `U/PEEQ/CSTRESS/CSDMG` 与历史曲线 |
 
-默认内置 H04 材料简称：金属 `AL6013`（`AL6013A-T6`，63 点塑性）、塑胶 **`PBT40D`**（`PBT-40GF-DP`，线性 Drucker-Prager + Ductile 损伤 `Gf=0.8`）；历史 `PBT40G` / `PBT40GCOH` 仍保留兼容。
+默认内置材料库（195 份卡片）包含 H04 默认材料简称：金属 `AL6013`（`AL6013A-T6`，63 点塑性）、塑胶 **`PBT40D`**（`PBT40D.inp`，线性 Drucker-Prager + Ductile 损伤 `Gf=0.8`），并同步包含 `NX3000`（`NX3000.inp`）等扩展卡片；历史 `PBT40G` / `PBT40GCOH` 仍保留兼容。
 
 未知字段会被拒绝。不得把网页草稿字段或旧方向参数直接当作该 JSON。
 

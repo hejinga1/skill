@@ -1,7 +1,7 @@
 ---
 name: threebar-assistant
 description: Build confirmed three-point-bend HM models and FRONT/BACK INP on Windows.
-version: 0.3.14
+version: 0.3.15
 platforms: [windows]
 metadata:
   hermes:
@@ -83,7 +83,7 @@ metadata:
 
 ## INP参数验收
 
-parameters.mass_scaling_frequency为正整数，默认1；mass_scale是DT时间增量，不能当质量倍数。COHESIVE 界面默认预设已更新为 H04 标定参数（`cohesive_criterion="QUADS"`、三向应力 `50/60/60 MPa`、`cohesive_mixed_mode="BK"`、`cohesive_power=2.0`、三向临界断裂能 `0.1/0.15/0.15 N/mm`、`cohesive_fracture_energy=null`），对应内置默认材料库中的 `AL6013A-T6`（简写 `AL6013`，`ρ=0.00278, E=67758.5`, 63 点塑性）和 `PBT-40GF-DP`（简写 `PBT40D`，默认塑胶简写，`ρ=0.00156, E=6402.19`, 线性 Drucker-Prager + Ductile 损伤 `Gf=0.8`）；原有 `PBT40G`（`PBT-40GF`）与 `PBT40GCOH`（`PBT-40GF-COHESIVE`）保持原样向后兼容。如需回退旧单断裂能模式（`cohesive_mixed_mode="NONE"`），必须显式传入 `cohesive_fracture_energy`（且不得同时传混合模式字段）。多金属中框需要多对 COHESIVE 时，在 `prepare_case` 中显式传入 `cohesive_pairs`（必须包含主 `metal_component`/`plastic_component` 配对，所有成员须在模型中且参与计算）。真实输出与计划参数/方向/采样及 COHESIVE 卡片与接触分配匹配后才接受，文件名（例如7mm）不能代替实际BOUNDARY。
+parameters.mass_scaling_frequency为正整数，默认1；mass_scale是DT时间增量，不能当质量倍数。COHESIVE 界面默认预设已更新为 H04 标定参数（`cohesive_criterion="QUADS"`、三向应力 `50/60/60 MPa`、`cohesive_mixed_mode="BK"`、`cohesive_power=2.0`、三向临界断裂能 `0.1/0.15/0.15 N/mm`、`cohesive_fracture_energy=null`），对应内置默认材料库（195 份卡片）中的 `AL6013A-T6`（简写 `AL6013`，`ρ=0.00278, E=67758.5`, 63 点塑性）、`PBT40D`（`PBT40D.inp`，默认塑胶简写，`ρ=0.00156, E=6402.19`, 线性 Drucker-Prager + Ductile 损伤 `Gf=0.8`）以及 `NX3000`（`NX3000.inp`，`ρ=0.00268, E=75000`, 塑性 `270/370 MPa`）等；原有 `PBT40G`（`PBT-40GF`）与 `PBT40GCOH`（`PBT-40GF-COHESIVE`）保持原样向后兼容。如需回退旧单断裂能模式（`cohesive_mixed_mode="NONE"`），必须显式传入 `cohesive_fracture_energy`（且不得同时传混合模式字段）。多金属中框需要多对 COHESIVE 时，在 `prepare_case` 中显式传入 `cohesive_pairs`（必须包含主 `metal_component`/`plastic_component` 配对，所有成员须在模型中且参与计算）。真实输出与计划参数/方向/采样及 COHESIVE 卡片与接触分配匹配后才接受，文件名（例如7mm）不能代替实际BOUNDARY。
 
 返回inp_validation及solver_ready=false；case_parameters_only检查不等于完整模型/材料/接触或求解有效。复杂多部件/多金属/多接触图按明确范围检查，不能为了旧接口自动合并/删附件。未支持的作用域/依赖明确停止，旧计划重新准备确认。
 
