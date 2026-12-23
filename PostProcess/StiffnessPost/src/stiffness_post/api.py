@@ -12,6 +12,7 @@ import uuid
 import psutil
 
 from .config import Config
+from .software_discovery import discover_abaqus, software_report
 from . import core, checkpoint, delivery
 from .executor import code_digest, digest, REPORTS
 from .store import Store, TERMINAL, startup_expired, terminal_receipt
@@ -45,9 +46,13 @@ class API:
         try:
             args = validate(name, {} if arguments is None else arguments)
             if name == "runtime_info":
-                return envelope(name, True, "configured" if self.config.abaqus_executable else "needs_configuration",
+                candidates = discover_abaqus()
+                report = software_report(self.config.abaqus_executable, candidates)
+                ready = bool(self.config.abaqus_executable and Path(self.config.abaqus_executable).is_file())
+                return envelope(name, True, "configured" if ready else "needs_configuration",
                     {"units": dict(core.UNITS), "config": self.config.dump(), "native_verified": False, "tools": len(TOOLS),
                      "scope": SCOPE, "gui_allowed": False,
+                     "software_discovery": {"abaqus": report},
                      "result_extensions": sorted(delivery.RESULT_EXTENSIONS),
                      "temporary_files": "delete_on_every_terminal_state"})
             if name == "inspect_odb":

@@ -35,9 +35,13 @@ description: 检查用户确认的 N/mm/ms Abaqus ODB，仅交付 PPT、Excel/CS
 4. 确认 N/mm/ms；3.0/ms = 3 kHz = 3000 Hz，不得把滤波参数改成 3000。
 5. 告知用户分析/报告会启动本机作业并可能调用 Abaqus/PowerPoint；运行条件未验证时不得声称可用。
 
-## 调用方式
+## 调用方式（MCP 优先，严禁裸跑旧 PATH）
+
+- **第一优先**：通过已绑定的 `cae-toolkit` MCP 调用 `cae_invoke(project_id="stiffness-post", arguments=[...])` 或已注册的 `stiffness_*` 专用 MCP 工具；禁止在终端裸跑可能命中旧环境的 `cae`，CLI 兜底使用 `%LOCALAPPDATA%\CAEToolkit\current\venv\Scripts\python.exe -I -m cae_toolkit.cli run stiffness-post -- <参数>`。
+- **禁止全盘盲扫找文件**：指定 ODB 路径不存在且无附件/中转路径时，立即停止报阻塞，严禁扫描盘符根目录猜输入。
 
 ```bash
+cae run stiffness-post -- runtime-info
 cae run stiffness-post -- inspect --input <input.odb> --parameters '<JSON>' --wait
 cae run stiffness-post -- plan --inspection-job <job_id> --output-dir <新目录> --parameters '<JSON>' --selections-file <选择JSON>
 cae run stiffness-post -- run --plan <计划文件> --confirmed --wait

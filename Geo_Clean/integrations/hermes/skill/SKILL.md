@@ -2,7 +2,7 @@
 name: geom-clean
 platforms: [windows]
 metadata:
-  version: "1.0.3"
+  version: "1.0.4"
   release: local-review
   backend: HyperMesh 2020
 description: >-
@@ -14,7 +14,7 @@ description: >-
 
 # Geom-Clean：STEP 导入、几何检查与修复（正式版）
 
-当前本地版本：`1.0.3`；未自动发布，真实端到端验收仍待完成。
+当前本地版本：`1.0.4`；未自动发布，真实端到端验收仍待完成。
 
 本文件规定 Geom-Clean 的业务流程、参数、检查规则、组件整理规则、修复策略和验收标准。
 MCP 接口表是实现契约；执行时必须与实际服务发现、输入 Schema 和软件能力对齐。

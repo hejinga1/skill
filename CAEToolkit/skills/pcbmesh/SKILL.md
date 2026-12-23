@@ -26,7 +26,9 @@ description: 将明确指定的 HM PCB、芯片、焊点和膜划分为网格，
 4. 用 inspect 核对主板/芯片名称、几何范围、自由线和已有网格；芯片名必须为 `<device>-R-<material>` 或 `<device>-I-<material>`。
 5. `--chips` 接收 UTF-8 JSON **文件路径**（如 `chips.json`），不是内联 JSON；每行包含 `component_name`、`direction`、`solder_height`、`solder_layers`，`package` 可选。
 
-## 调用方式
+## 调用方式（MCP 优先，严禁裸跑旧 PATH 与全盘盲扫）
+
+优先调用已绑定的 `cae-toolkit` MCP（`cae_capabilities`、`cae_invoke`）；禁止在终端裸跑可能命中旧环境的 `cae`，CLI 兜底使用 `%LOCALAPPDATA%\CAEToolkit\current\venv\Scripts\python.exe -I -m cae_toolkit.cli`。指定输入路径不存在且无附件时立即停止报阻塞，严禁递归扫描盘符根目录。
 
 ```bash
 cae run pcbmesh -- inspect --input <input.hm> --components <主板,芯片> --wait

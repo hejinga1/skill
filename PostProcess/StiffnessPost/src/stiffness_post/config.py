@@ -4,6 +4,8 @@ import os
 from pathlib import Path
 import tomllib
 
+from .software_discovery import auto_path, discover_abaqus
+
 
 @dataclass(frozen=True)
 class Config:
@@ -33,8 +35,15 @@ class Config:
         backend = report.get("backend", "office")
         if backend not in {"office", "node"}:
             raise ValueError("Report backend must be office or node")
+        abaqus_raw = (
+            os.environ.get("STIFFNESS_POST_ABAQUS_EXECUTABLE", "").strip()
+            or os.environ.get("ABAQUS_EXECUTABLE", "").strip()
+            or str(data.get("software", {}).get("abaqus_executable", "")).strip()
+        )
+        if not abaqus_raw:
+            abaqus_raw = auto_path(discover_abaqus())
         return cls(str(path), resolve(data.get("storage", {}).get("runtime_directory") or str(Path.home() / ".stiffnesspost/runtime")),
-                   resolve(data.get("software", {}).get("abaqus_executable", "")), execution.get("timeout_seconds", 7200),
+                   resolve(abaqus_raw), execution.get("timeout_seconds", 7200),
                    execution.get("report_timeout_seconds", 600), backend, resolve(report.get("node_executable", "")), resolve(report.get("node_modules", "")))
 
     def dump(self):

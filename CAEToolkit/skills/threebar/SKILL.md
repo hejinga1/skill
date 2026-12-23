@@ -33,19 +33,21 @@ description: 在已确认的 STEP/HM 上分阶段完成三杆弯 HyperMesh 建�
 5. 队长全流程必须先把输入整理/另存为短名 `<简洁基名>-01.hm`（编号递增），后续只基于该 HM；省略 `--output-dir` 时使用该 HM 所在目录，Agent 仍应展示并确认。成功后只保留该 HM 与 FRONT/BACK INP。
 6. 告知用户 inspect/execute 会启动原生软件、写入副本；许可证不作为前置检查，直接执行脚本，实际报错时再报告。
 
-## 调用方式
+## 调用方式（MCP 优先，严禁裸跑旧 PATH）
 
-统一 CLI 示例：
+- **第一优先**：直接调用已绑定的 `cae-toolkit` MCP（`cae_capabilities`、`cae_invoke(project_id="threebar", arguments=[...])`），或已注册的专用 MCP 工具（`prepare_case`、`inspect_case`、`classify_step`、`execute_case`、`runtime_info`）。**禁止在终端裸跑 `cae`**，避免命中系统 `PATH` 里未装 `threebar-assistant` 的旧环境。
+- **CLI 兜底**：仅当 MCP 不可用时，使用统一隔离环境绝对 Python 路径：`%LOCALAPPDATA%\CAEToolkit\current\venv\Scripts\python.exe -I -m cae_toolkit.cli run threebar -- <参数>`（自动加载本机 `machine_env.json`）。
+- **禁止全盘盲扫找文件**：指定输入路径不存在且无附件/中转路径时立即停止报阻塞，不得对盘符根目录做递归扫描。
+
+参数示例（`arguments` 数组或 CLI 参数）：
 
 ```bash
-cae run threebar -- prepare-case --help
+cae run threebar -- runtime-info
 cae run threebar -- prepare-case --input <第一步HM> --metal-component <金属组件> --plastic-component <塑胶组件> --staged-hm --parameters '<JSON>'
 cae run threebar -- inspect-case --plan <计划文件>
 cae run threebar -- classify-step --plan <新计划JSON> --metal-components '<JSON数组>' --plastic-components '<JSON数组>' --confirmed
 cae run threebar -- execute-case --plan <ready_to_confirm计划JSON> --confirmed
 ```
-
-已注册项目 MCP 时使用：`prepare_case`、`inspect_case`、`classify_step`、`execute_case`。工具前缀以实际发现结果为准。统一 MCP 则调用 `cae_invoke(project_id="threebar", arguments=[...])`。
 
 ## 输入参数
 

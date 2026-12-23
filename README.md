@@ -1,12 +1,12 @@
 # CAE 工具链项目目录
 
-> 统一 Agent 接入与可扩展 Skill/MCP 骨架见 [CAEToolkit](CAEToolkit/README.md)。它保留各项目独立安装，提供统一 CLI、能力发现和 Skill 构建；不包含远程执行。**默认多人部署模式为“每人在自己电脑运行本地 HyperMesh + 各自独立数字员工”**，团队接入与换机迁移指南见 [TEAM_ONBOARDING.md](TEAM_ONBOARDING.md)；通用 Agent 自主加载见 [BOOTSTRAP.md](BOOTSTRAP.md)，HPC-only 入口见 [BOOTSTRAP_HPC.md](BOOTSTRAP_HPC.md)，总体架构与方案见 [HPC_AGENT_BOOTSTRAP_ARCHITECTURE.md](HPC_AGENT_BOOTSTRAP_ARCHITECTURE.md)。`CloudDesktopMCP` 仅作为可选的云桌面桥接保留。
+> 统一 Agent 接入与可扩展 Skill/MCP 骨架见 [CAEToolkit](CAEToolkit/README.md)。它保留各项目独立安装，提供统一 CLI、能力发现和 Skill 构建；不包含远程执行。**默认采用“单机统一环境 (`%LOCALAPPDATA%\CAEToolkit\current`) + 一键跟机切换 (`scripts/switch-here.ps1`)”方案**，换电脑或团队接入指南见 [TEAM_ONBOARDING.md](TEAM_ONBOARDING.md)；通用 Agent 自主加载见 [BOOTSTRAP.md](BOOTSTRAP.md)，HPC-only 入口见 [BOOTSTRAP_HPC.md](BOOTSTRAP_HPC.md)，总体架构与方案见 [HPC_AGENT_BOOTSTRAP_ARCHITECTURE.md](HPC_AGENT_BOOTSTRAP_ARCHITECTURE.md)。`CloudDesktopMCP` 仅作为可选的云桌面桥接保留。
 
 本目录包含十二个已登记的独立 Python 项目，不是自动执行的总流水线。本文及 `projects.toml` 是项目清单；`HANDOFF.md` 规定成果交接；`RELEASE_CHECKLIST.md` 列出发布和实机验收门槛。
 
 | 项目 | 本地源码版本 | 入口与能力 | 原生验收范围 |
 |---|---|---|---|
-| [Geo_Clean](Geo_Clean/README.md) | 1.0.3 | `geom-clean`；STEP/HM 整理、修复、成体（支持本机 HyperMesh 自动发现） | 未完成真实端到端验收 |
+| [Geo_Clean](Geo_Clean/README.md) | 1.0.4 | `geom-clean`；STEP/HM 整理、修复、成体（本机 HyperMesh 自动发现 + 大型网格紧凑清单） | 未完成真实端到端验收 |
 | [TetMesh](Mesh/TetMesh/README.md) | 1.0.2 | `tet-mesh-opt`；Tet4 生成、加密、候选优化 | 当前证据为 9 个合成 HyperMesh/SimLab 原生用例，含 HM 原位与 STP 交付；不代表生产模型或全部路径验收 |
 | [GlassMesh](Mesh/GlassMesh/README.md) | 0.2.1 | `glassmesh`；单块玻璃 Hex8 网格 | 未完成真实端到端验收 |
 | [pingbigaiMesh](Mesh/pingbigaiMesh/README.md) | 0.1.0 | `pingbigaimesh`；屏蔽件混合 Hex8/Wedge6 与焊锡网格，支持 STP/STEP 与 HM 原位 | 当前源对齐版本已通过 HyperMesh 2020 隔离薄块验收；pending 修复续跑未验收 |
@@ -16,7 +16,7 @@
 | [FPCMesh](Mesh/FPCMesh/README.md) | 0.1.0 | `fpcmesh`；FPC 薄壁件 Hex8 网格 | 未完成真实端到端验收 |
 | [ThreeBar](CreateModel/ThreeBar/README.md) | 0.3.12 | `threebar-assistant`；三杆弯建模与 INP 导出（支持本机 HyperMesh/模板自动发现） | 已完成 3 组件自定义材料 + 双 COHESIVE + FRONT 单方向合成模型 HyperMesh 2020 `hmbatch` 端到端验证；真实生产模型端到端仍未验收 |
 | [HPCBridge](HPC/HPCBridge/README.md) | 0.2.1 | `hpcbridge`；通用 Slurm 提交、恢复、监控 | 已完成真实 SSH/Slurm 提交冒烟；求解结果未验收 |
-| [StiffnessPost](PostProcess/StiffnessPost/README.md) | 0.1.2 | `stiffness-post`；ODB 数值、导出、动画/PPT | 未完成真实 ODB/Office 验收 |
+| [StiffnessPost](PostProcess/StiffnessPost/README.md) | 0.1.3 | `stiffness-post`；ODB 数值、导出、动画/PPT（支持本机 Abaqus 自动发现） | 未完成真实 ODB/Office 验收 |
 | [HyperMeshExpert](HyperMeshExpert/README.md) | 0.4.0.dev0 | `hypermesh-expert`；受控 HyperMesh API 检索与原生作业 | 离线/夹具验证，未完成端到端验收 |
 
 版本是本地整改版本，不表示已公开发布或已生成对应 wheel。部署前必须检查实际包版本、源码/资源摘要和隔离安装结果，不使用旧 `dist/` 产物替代当前源码。

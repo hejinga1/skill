@@ -24,8 +24,8 @@ HPC 部署探测与提交方式选择：
 2. 已部署不等于已就绪：profile 不存在、`hpc_verify_connection` 未通过或 `hpc_check_environment` 未确认 Slurm 与求解器入口时，进入下方首次接入流程。已有 `verified` profile 时不要重复引导。
 3. **HPC 可用时优先使用 HPC**，不要默认本地提交。
 4. **HPC 未部署或验证失败时，停止并询问用户：“未检测到可用 HPC，是否改为本地提交？”** 等待用户明确选择后再继续；不得自动本地提交，不得用 terminal 直接 `sbatch`。
-5. bootstrap 会注入 `HPCBRIDGE_CONFIG`。CLI 不得裸跑 `hpcbridge ...`；如果 MCP 已就绪而 CLI 返回 `NEEDS_REGISTRATION`，先核对 `HPCBRIDGE_CONFIG`，不要重新注册或覆盖 profile。
-6. **查询、提交、恢复、取消、日志/下载和监控必须复用同一个 `HPCBRIDGE_CONFIG` 与 `profile`**，不得因为换了会话、工具或时间而裸跑。CLI 入口固定为 `cae run hpcbridge -- <参数>`；`cae run` 会继承 MCP/进程环境中的 `HPCBRIDGE_CONFIG`，等价于显式 `hpcbridge --config <HPCBRIDGE_CONFIG> ...`。本机固定为 `D:/hermes-desktop/hpcbridge/hpcbridge.toml`。
+5. bootstrap / `switch-here` 会将 `HPCBRIDGE_CONFIG` 写入 MCP 环境及本机 `current\config\machine_env.json`。CLI 不得裸跑脱离配置的 `hpcbridge ...`；如果 MCP 已就绪而 CLI 返回 `NEEDS_REGISTRATION`，先核对 `HPCBRIDGE_CONFIG` 并优先使用 `cae-toolkit` MCP 或 `%LOCALAPPDATA%\CAEToolkit\current\venv\Scripts\python.exe -I -m cae_toolkit.cli run hpcbridge -- ...`，不要重新注册或覆盖 profile。
+6. **查询、提交、恢复、取消、日志/下载和监控必须复用同一个 `HPCBRIDGE_CONFIG` 与 `profile`**，不得因为换了会话、工具或时间而裸跑。配置路径由当前执行机的 MCP 环境或 `current\config\machine_env.json` 提供，不硬编码旧开发机路径（如 `D:/hermes-desktop/...`）。
 7. 已有 `submission_id`/`job_id` 时优先查账本和同一 profile 的作业状态，不重新引导接入；只有确实没有 profile 时才按 onboarding 的 `next_action` 处理。
 8. 用户附件若位于 profile 工作区之外，先把明确指定的文件复制到 `hpc_onboarding_status` 返回的 `workspace`，再调用 `hpc_inspect_input` / `hpc_prepare_job`。HPCBridge 拒绝工作区外文件是安全策略，不得绕过。
 
@@ -141,7 +141,7 @@ ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -p <端口> <账号>@<登录�
 
 ## 调用优先级与超时兜底
 
-1. 每次调用前确认 `HPCBRIDGE_CONFIG` 与 `profile`。本机固定为 `D:/hermes-desktop/hpcbridge/hpcbridge.toml`、`profile=default`；配置来自 MCP 启动环境或 bootstrap，不能猜路径。
+1. 每次调用前确认 `HPCBRIDGE_CONFIG` 与 `profile`（以当前执行机 MCP 环境或 `current\config\machine_env.json` 中已验证配置为准，默认 `profile=default`，不能硬编码或猜路径）。
 2. **MCP 调用超时**后的只读兜底顺序：
    ```bash
    cae run hpcbridge -- runtime-info

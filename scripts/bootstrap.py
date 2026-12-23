@@ -81,8 +81,10 @@ def persistent_path(value: str | Path, label: str) -> Path:
     return path
 
 
-def default_install_root(skills: list[str], agent_id: str | None, profile: str | None = None) -> Path:
+def default_install_root(skills: list[str], agent_id: str | None, profile: str | None = None, *, unified: bool = False) -> Path:
     base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "CAEToolkit"
+    if unified:
+        return base / "current"
     owner = hashlib.sha256(agent_id.encode()).hexdigest()[:12] if agent_id else "local"
     selection = hashlib.sha256(json.dumps([profile, sorted(set(skills))]).encode()).hexdigest()[:12]
     return base / "deployments" / owner / selection
@@ -507,6 +509,172 @@ def discover_local_hypermesh(explicit_hmbatch: Path | None = None,
     }
 
 
+def _registry_software_locations(keywords: tuple[str, ...]) -> list[tuple[str, str]]:
+    if os.name != "nt":
+        return []
+    import winreg
+
+    found: list[tuple[str, str]] = []
+    hives = (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER)
+    subkeys = (
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+        r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+    )
+    for hive in hives:
+        for subkey in subkeys:
+            try:
+                with winreg.OpenKey(hive, subkey) as root:
+                    for index in range(winreg.QueryInfoKey(root)[0]):
+                        try:
+                            name = winreg.EnumKey(root, index)
+                            with winreg.OpenKey(root, name) as item:
+                                display = str(winreg.QueryValueEx(item, "DisplayName")[0])
+                                if not any(word in display.lower() for word in keywords):
+                                    continue
+                                location = ""
+                                for value_name in ("InstallLocation", "DisplayIcon"):
+                                    try:
+                                        value = str(winreg.QueryValueEx(item, value_name)[0]).strip('"')
+                                        if value:
+                                            location = value
+                                            break
+                                    except OSError:
+                                        pass
+                                if location:
+                                    found.append((location, display))
+                        except OSError:
+                            continue
+            except OSError:
+                continue
+    return found
+
+
+def _walk_smalauncher(root: str | Path):
+    root_path = Path(root).expanduser()
+    try:
+        if root_path.is_file():
+            if root_path.name.lower() == "smalauncher.exe":
+                yield root_path
+            return
+        if not root_path.is_dir():
+            return
+    except OSError:
+        return
+    root_path = root_path.resolve()
+    name = "SMALauncher.exe"
+    patterns = (
+        name,
+        f"code/bin/{name}",
+        f"win_b64/code/bin/{name}",
+        f"*/win_b64/code/bin/{name}",
+        f"*/*/win_b64/code/bin/{name}",
+        f"*/*/*/win_b64/code/bin/{name}",
+    )
+    for pattern in patterns:
+        try:
+            yield from root_path.glob(pattern)
+        except OSError:
+            continue
+
+
+def discover_local_abaqus(explicit_abaqus: Path | None = None) -> dict:
+    """Read-only local Abaqus SMALauncher.exe discovery."""
+    candidates: dict[str, dict] = {}
+
+    def add(raw: str | Path, source: str) -> None:
+        path = Path(raw).expanduser()
+        try:
+            if path.is_file():
+                if path.name.lower() != "smalauncher.exe":
+                    return
+                path = path.resolve()
+            elif path.is_dir():
+                for match in _walk_smalauncher(path):
+                    add(match, source)
+                return
+            else:
+                return
+        except OSError:
+            return
+        key = str(path).casefold()
+        match_ver = re.search(r"(?<!\d)(20\d{2})(?!\d)", str(path))
+        row = candidates.setdefault(key, {
+            "path": str(path), "name": path.name,
+            "version": match_ver.group(1) if match_ver else "unknown",
+            "sources": [], "exists": True,
+        })
+        if source not in row["sources"]:
+            row["sources"].append(source)
+
+    for env_key in ("STIFFNESS_POST_ABAQUS_EXECUTABLE", "ABAQUS_EXECUTABLE", "SIMULIA_HOME", "ABAQUS_HOME"):
+        value = os.environ.get(env_key, "").strip()
+        if value:
+            add(value, "environment")
+    for location, display in _registry_software_locations(("abaqus", "simulia", "estproducts")):
+        add(location, "registry:" + display)
+    for root in (r"C:\SIMULIA", r"D:\SIMULIA", r"E:\SIMULIA",
+                 r"C:\Program Files\Dassault Systemes\SimulationServices",
+                 r"D:\soft", r"E:\soft"):
+        add(root, "common-root")
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        if entry:
+            p = Path(entry)
+            add(p / "SMALauncher.exe", "PATH")
+            if p.name.lower() == "commands" and p.parent.is_dir():
+                add(p.parent, "PATH-parent")
+
+    ordered = sorted(candidates.values(), key=lambda row: (row["version"], row["path"]), reverse=True)
+    abq_path: Path | None = None
+    selection = "not_found"
+    if explicit_abaqus is not None:
+        cand = Path(explicit_abaqus).expanduser().resolve()
+        if not cand.is_file() or not cand.stat().st_size:
+            raise RuntimeError(f"AbaqusPath does not exist or is empty: {cand}")
+        if os.name == "nt" and cand.suffix.lower() != ".exe":
+            raise RuntimeError(f"AbaqusPath must point to SMALauncher.exe on Windows: {cand}")
+        abq_path = cand
+        selection = "configured"
+    elif len(ordered) == 1:
+        abq_path = Path(ordered[0]["path"]).resolve()
+        selection = "auto_selected"
+    elif len(ordered) > 1:
+        selection = "needs_confirmation"
+
+    return {
+        "selection": selection,
+        "abaqus_executable": str(abq_path) if abq_path else None,
+        "candidates": ordered,
+        "policy": "explicit configuration wins; only a single discovered candidate is auto-selected",
+    }
+
+
+def render_stiffness_post_config(install_root: Path, destination: Path, abaqus_executable: Path,
+                                 *, force_update: bool = False) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.exists() and not force_update:
+        return
+    abq_str = Path(abaqus_executable).expanduser().resolve().as_posix()
+    runtime_dir = (install_root / "state" / "stiffnesspost").resolve().as_posix()
+    lines = [
+        "# Auto-generated local machine runtime configuration for StiffnessPost.",
+        "# Re-run scripts/bootstrap.ps1 or scripts/switch-here.ps1 with -AbaqusPath to update.",
+        "[software]",
+        f'abaqus_executable = "{abq_str}"',
+        "",
+        "[storage]",
+        f'runtime_directory = "{runtime_dir}"',
+        "",
+        "[execution]",
+        "timeout_seconds = 7200",
+        "report_timeout_seconds = 600",
+        "",
+        "[report]",
+        'backend = "office"',
+        "",
+    ]
+    destination.write_text("\n".join(lines), encoding="utf-8")
+
+
 def render_threebar_config(install_root: Path, destination: Path, hmbatch_path: Path, template_path: Path,
                            *, force_update: bool = False) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -536,7 +704,8 @@ def render_threebar_config(install_root: Path, destination: Path, hmbatch_path: 
 
 
 def write_mcp_config(python: Path, destination: Path, hpc_config: Path | None = None, *,
-                     threebar_config: Path | None = None, hmbatch_path: Path | None = None,
+                     threebar_config: Path | None = None, stiffness_post_config: Path | None = None,
+                     hmbatch_path: Path | None = None, abaqus_path: Path | None = None,
                      selected_project_ids: list[str] | None = None,
                      allow_env_update: bool = False) -> None:
     python = persistent_path(python, "MCP Python")
@@ -547,6 +716,10 @@ def write_mcp_config(python: Path, destination: Path, hpc_config: Path | None = 
         environment["HPCBRIDGE_CONFIG"] = str(hpc_config)
     if threebar_config:
         environment["THREEBAR_CONFIG"] = str(threebar_config)
+    if stiffness_post_config:
+        environment["STIFFNESS_POST_CONFIG"] = str(stiffness_post_config)
+    if abaqus_path:
+        environment["STIFFNESS_POST_ABAQUS_EXECUTABLE"] = str(Path(abaqus_path).expanduser().resolve())
     if hmbatch_path:
         hm_resolved = str(Path(hmbatch_path).expanduser().resolve())
         environment["HYPERMESH_BATCH_EXE"] = hm_resolved
@@ -840,6 +1013,8 @@ def verify(python: Path, project_ids: list[str], projects: dict[str, dict], regi
             probe_args = ["runtime-info"]
         elif project_id == "geom-clean":
             probe_args = ["--runtime-info"]
+        elif project_id == "stiffness-post":
+            probe_args = ["runtime-info"]
         else:
             continue
         info = run([python, "-I", "-m", "cae_toolkit.cli", "run", checks[project_id]["registry_id"],
@@ -848,6 +1023,17 @@ def verify(python: Path, project_ids: list[str], projects: dict[str, dict], regi
             value = json.loads(info.stdout)
         except json.JSONDecodeError as exc:
             raise RuntimeError(f"Read-only runtime-info returned invalid JSON for {project_id}") from exc
+        if project_id == "stiffness-post":
+            raw_status = value.get("status")
+            if info.returncode not in (0, 2) or raw_status not in {"configured", "ready", "needs_configuration"}:
+                raise RuntimeError(f"Read-only runtime-info failed for {project_id}")
+            norm_status = "ready" if raw_status in {"configured", "ready"} else "needs_configuration"
+            runtime_checks[project_id] = {
+                "status": norm_status, "returncode": info.returncode,
+                "abaqus_executable": ((value.get("data") or {}).get("config") or {}).get("abaqus_executable"),
+                "native_execution_verified": False,
+            }
+            continue
         if info.returncode not in (0, 2) or value.get("status") not in {"ready", "needs_configuration"}:
             raise RuntimeError(f"Read-only runtime-info failed for {project_id}")
         if value["status"] == "ready" and (info.returncode != 0 or value.get("success") is not True):
@@ -981,14 +1167,22 @@ def perform_bootstrap(args, install_root: Path, agent_id: str | None, base_pytho
         raise RuntimeError("HPC configuration is only applicable when hpcbridge is selected")
     if args.threebar_config and "threebar" not in selected_skills:
         raise RuntimeError("ThreeBar configuration is only applicable when threebar is selected")
+    if args.stiffness_post_config and "stiffness-post" not in selected_skills:
+        raise RuntimeError("StiffnessPost configuration is only applicable when stiffness-post is selected")
     needs_hypermesh = bool(set(selected_project_ids) & HYPERMESH_PROJECTS)
+    needs_abaqus = "stiffness-post" in selected_project_ids
     local_hypermesh = (
         discover_local_hypermesh(args.hmbatch_path, args.template_path)
         if (needs_hypermesh or args.hmbatch_path or args.template_path)
         else None
     )
+    local_abaqus = (
+        discover_local_abaqus(args.abaqus_path)
+        if (needs_abaqus or args.abaqus_path)
+        else None
+    )
     receipt.update(repo=str(repo), skills=selected_skills, projects=selected_project_ids,
-                   local_hypermesh=local_hypermesh, phase="environment")
+                   local_hypermesh=local_hypermesh, local_abaqus=local_abaqus, phase="environment")
     build_root = configure_temporary_directory(install_root, args.build_root)
     python = base_python if args.reuse_python else ensure_venv(install_root, str(base_python))
     python_info = validate_python(python)
@@ -1026,19 +1220,43 @@ def perform_bootstrap(args, install_root: Path, agent_id: str | None, base_pytho
                 )
             if candidate_tb_cfg.is_file():
                 threebar_config = candidate_tb_cfg
+    stiffness_post_config = None
+    if "stiffness-post" in selected_skills:
+        if args.stiffness_post_config:
+            stiffness_post_config = persistent_path(args.stiffness_post_config, "StiffnessPost configuration")
+            if not stiffness_post_config.is_file():
+                raise RuntimeError(f"StiffnessPost config not found: {stiffness_post_config}")
+        else:
+            candidate_sp_cfg = persistent_path(install_root / "config/stiffnesspost.toml", "StiffnessPost configuration")
+            abq_ready = bool(local_abaqus and local_abaqus.get("abaqus_executable"))
+            if abq_ready:
+                render_stiffness_post_config(
+                    install_root, candidate_sp_cfg,
+                    Path(local_abaqus["abaqus_executable"]),
+                    force_update=bool(args.abaqus_path),
+                )
+            if candidate_sp_cfg.is_file():
+                stiffness_post_config = candidate_sp_cfg
     resolved_hmbatch = Path(local_hypermesh["hmbatch_path"]) if (local_hypermesh and local_hypermesh.get("hmbatch_path")) else None
+    resolved_abaqus = Path(local_abaqus["abaqus_executable"]) if (local_abaqus and local_abaqus.get("abaqus_executable")) else None
     mcp_config = install_root / "mcp/cae-toolkit.json"
     write_mcp_config(
         python, mcp_config, hpc_config,
         threebar_config=threebar_config,
+        stiffness_post_config=stiffness_post_config,
         hmbatch_path=resolved_hmbatch if needs_hypermesh else None,
+        abaqus_path=resolved_abaqus if needs_abaqus else None,
         selected_project_ids=selected_project_ids,
         allow_env_update=True,
     )
     mcp_env = json.loads(mcp_config.read_text(encoding="utf-8"))["mcpServers"][MCP_NAME].get("env", {})
+    machine_env_path = install_root / "config" / "machine_env.json"
+    write_receipt(machine_env_path, mcp_env)
     receipt.update(mcp_config=str(mcp_config),
+                   machine_env=str(machine_env_path),
                    hpcbridge_config=str(hpc_config) if hpc_config else None,
                    threebar_config=str(threebar_config) if threebar_config else None,
+                   stiffness_post_config=str(stiffness_post_config) if stiffness_post_config else None,
                    phase="verification")
     verification = verify(python, selected_project_ids, projects, registry, repo, mcp_env=mcp_env)
     receipt["verification"] = verification
@@ -1088,10 +1306,14 @@ def main(argv=None) -> int:
     parser.add_argument("--skill", action="append")
     parser.add_argument("--skills")
     parser.add_argument("--profile", choices=["hpc", "full"])
+    parser.add_argument("--unified", action="store_true",
+                        help="Install into the single machine-level unified root (%LOCALAPPDATA%/CAEToolkit/current)")
     parser.add_argument("--hpcbridge-config", type=Path)
     parser.add_argument("--threebar-config", type=Path)
+    parser.add_argument("--stiffness-post-config", type=Path)
     parser.add_argument("--hmbatch-path", type=Path, help="Explicit local HyperMesh hmbatch.exe path")
     parser.add_argument("--template-path", type=Path, help="Explicit local Abaqus explicit template path for ThreeBar")
+    parser.add_argument("--abaqus-path", type=Path, help="Explicit local Abaqus SMALauncher.exe path for StiffnessPost")
     parser.add_argument("--register-teamx", action="store_true")
     parser.add_argument("--agent-id")
     parser.add_argument("--agent-name")
@@ -1107,10 +1329,12 @@ def main(argv=None) -> int:
         parser.error("--ref requires --repo-url")
     if args.profile and _requested_skills(args):
         parser.error("Choose either --profile or explicit Skills, not both")
-    if args.hpcbridge_config and "hpcbridge" not in {*_requested_skills(args), args.profile}:
+    if args.hpcbridge_config and args.profile not in {"hpc", "full"} and "hpcbridge" not in set(_requested_skills(args)):
         parser.error("--hpcbridge-config is only applicable when hpcbridge is selected")
     if args.threebar_config and args.profile != "full" and "threebar" not in set(_requested_skills(args)):
         parser.error("--threebar-config is only applicable when threebar is selected")
+    if args.stiffness_post_config and args.profile != "full" and "stiffness-post" not in set(_requested_skills(args)):
+        parser.error("--stiffness-post-config is only applicable when stiffness-post is selected")
     if args.register_teamx and not args.what_if and not args.yes:
         raise RuntimeError("TeamX registration requires --yes")
     agent_id = None
@@ -1131,11 +1355,18 @@ def main(argv=None) -> int:
     requested = ([] if args.profile == "full" else [DEFAULT_SKILL] if args.profile == "hpc"
                  else _requested_skills(args) or [DEFAULT_SKILL])
     scope_profile = "full" if args.profile == "full" else None
-    install_root = persistent_path(args.install_root or default_install_root(requested, agent_id, scope_profile), "InstallRoot")
+    install_root = persistent_path(
+        args.install_root or default_install_root(requested, agent_id, scope_profile, unified=bool(args.unified)),
+        "InstallRoot",
+    )
     base_python = Path(find_python(args.python)).expanduser().absolute()
     validate_python(base_python)
     planned_python = base_python if args.reuse_python else install_root / "venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    deployment_id = hashlib.sha256(json.dumps([agent_id, scope_profile, sorted(set(requested))]).encode()).hexdigest()
+    deployment_id = (
+        "unified-local"
+        if args.unified
+        else hashlib.sha256(json.dumps([agent_id, scope_profile, sorted(set(requested))]).encode()).hexdigest()
+    )
     check_install_owner(install_root, deployment_id)
     local_hypermesh_preview = (
         discover_local_hypermesh(args.hmbatch_path, args.template_path)
@@ -1143,8 +1374,14 @@ def main(argv=None) -> int:
             or bool(set(requested) & {"threebar", "geom-clean", *MESH_HYPERMESH_ENV}))
         else None
     )
+    local_abaqus_preview = (
+        discover_local_abaqus(args.abaqus_path)
+        if (args.profile == "full" or args.abaqus_path or "stiffness-post" in set(requested))
+        else None
+    )
     plan = {
         "repo": args.source_root, "repo_url": args.repo_url, "ref": args.ref,
+        "unified": bool(args.unified),
         "install_root": str(install_root), "python": str(planned_python),
         "requested_skills": _requested_skills(args) or ([DEFAULT_SKILL] if not args.profile else []),
         "profile": args.profile, "agent_id": agent_id,
@@ -1153,8 +1390,11 @@ def main(argv=None) -> int:
         "build_root": str(args.build_root) if args.build_root else str(install_root / ".tmp"),
         "hmbatch_path": local_hypermesh_preview["hmbatch_path"] if local_hypermesh_preview else None,
         "template_path": local_hypermesh_preview["template_path"] if local_hypermesh_preview else None,
+        "abaqus_path": local_abaqus_preview["abaqus_executable"] if local_abaqus_preview else None,
         "threebar_config": str(args.threebar_config) if args.threebar_config else None,
+        "stiffness_post_config": str(args.stiffness_post_config) if args.stiffness_post_config else None,
         "local_hypermesh": local_hypermesh_preview,
+        "local_abaqus": local_abaqus_preview,
         "source_checkout_performed": False,
     }
     if args.what_if:

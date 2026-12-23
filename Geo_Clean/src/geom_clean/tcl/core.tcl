@@ -26,6 +26,17 @@ proc ::GeomClean::Number {value} {
     return $value
 }
 proc ::GeomClean::Numbers {values} {set rows {}; foreach value $values {lappend rows [Number $value]}; return [Array $rows]}
+proc ::GeomClean::CompactIdsJson {values {maxList 4096}} {
+    set count [llength $values]
+    if {$count <= $maxList} {return [Numbers $values]}
+    set first [lindex $values 0]
+    set last [lindex $values end]
+    set h 2166136261
+    foreach v $values {
+        set h [expr {(($h ^ int($v)) * 16777619) & 0xFFFFFFFF}]
+    }
+    return [Object [list compact true count $count min [Number $first] max [Number $last] checksum [String [format "%08x" $h]]]]
+}
 proc ::GeomClean::Bool {value} {return [expr {$value ? "true" : "false"}]}
 proc ::GeomClean::Get {key {default ""}} {variable Input; if {[dict exists $Input $key]} {return [dict get $Input $key]}; return $default}
 proc ::GeomClean::Require {key} {set value [Get $key]; if {$value eq ""} {error "Missing $key"}; return $value}

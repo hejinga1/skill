@@ -68,11 +68,11 @@ description: 为几何清理、四面体/玻璃网格、三杆弯建模、HPC、
 
 新项目通过外部注册表和 `skills/` 接入。上表未覆盖时先检查 `cae capabilities` 的项目描述和对应 Skill，不臆造工具。
 
-## 调用方式
+## 调用方式（MCP 优先，严禁裸跑旧 PATH）
 
-- 统一 CLI：`cae run <project-id> -- <项目参数>`。
-- 项目帮助：`cae run <project-id> -- --help`。
-- MCP：优先发现并调用 `cae_capabilities`、`cae_project_info`、`cae_invoke`；`cae_invoke` 的 `arguments` 是参数数组，不使用 shell。
+- **第一优先：直接调用已绑定的 `cae-toolkit` MCP 工具**（`cae_capabilities`、`cae_project_info`、`cae_invoke`），`cae_invoke` 的 `arguments` 为参数数组，不使用 shell；不要绕开 MCP 去终端裸跑 `cae`，以免命中系统 `PATH` 里残留的旧环境（如只含单项目的旧 `venv`）。
+- **CLI 兜底**：仅当 MCP 不可用时，使用本机统一隔离环境绝对路径：`%LOCALAPPDATA%\CAEToolkit\current\venv\Scripts\python.exe -I -m cae_toolkit.cli run <project-id> -- <项目参数>`（自动读取 `current\config\machine_env.json`）。
+- **禁止全盘盲扫找文件**：当工单给出的模型路径在当前执行机不存在且无附件/中转路径时，立即停止并报告阻塞，严禁对 `C:\`、`D:\` 等盘符根目录做递归 `glob` 扫描。
 - 项目专用 MCP 已注册时，可按项目 Skill 调用；同一操作只选择一条路径，避免重复执行。
 
 ## 输入参数

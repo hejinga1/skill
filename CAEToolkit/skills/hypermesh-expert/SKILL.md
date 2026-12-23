@@ -17,7 +17,9 @@ description: 查询本机版本化 HyperMesh Tcl API，冻结只读或写操作�
 4. 输入模型、脚本、输出路径和验收标准明确；输出必须位于 workspace 且运行前不存在。
 5. 不猜 API 签名、属性编号、单位或版本行为；缺文档时返回 `needs_api_docs`。
 
-## 调用方式
+## 调用方式（MCP 优先，严禁裸跑旧 PATH 与全盘盲扫）
+
+优先调用已绑定的 `cae-toolkit` MCP（`cae_capabilities`、`cae_invoke`）；禁止在终端裸跑可能命中旧环境的 `cae`，CLI 兜底使用 `%LOCALAPPDATA%\CAEToolkit\current\venv\Scripts\python.exe -I -m cae_toolkit.cli`。指定输入路径不存在且无附件时立即停止报阻塞，严禁递归扫描盘符根目录。
 
 CLI 选项位于子命令之前：
 

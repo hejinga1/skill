@@ -1,5 +1,11 @@
 # 发布记录
 
+## 1.0.4（大型网格 HM 紧凑清单回传修复，未发布）
+
+- `tcl/core.tcl` 新增 `CompactIdsJson`（默认阈值 `4096`），`tcl/cad_io.tcl` 对组件 `entities` 及 `ReferencesJson` 启用紧凑序列化：
+  - 小模型（所有 CAD 实体与 ≤4096 单元/节点）保持原有精确 ID 数组，100% 向后兼容；
+  - 大型已划网格 HM（如数十万单元/节点）改写为确定性摘要对象（`count`、`min`、`max`、32 位 FNV-1a `checksum`），避免生成数十 MB 单行 JSON 撑爆 stdio MCP 通道，同时保留重载前后严格一致性比对。
+
 ## 1.0.3（本机 HyperMesh 自动发现与只读 `runtime-info`，未发布）
 
 - 新增只读软件发现模块 `geom_clean.software_discovery` 与 `geom-clean --runtime-info` 选项：

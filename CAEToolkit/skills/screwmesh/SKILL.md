@@ -34,7 +34,9 @@ description: 将明确指定的 HM 螺丝组件严格按 Screwmesh.tcl 划分为
 4. 用 inspect 核对螺丝/结构件组件、已有单元、识别数量和包围盒；两列表必须互斥。仅近似 ±Z 轴圆柱会被识别。
 5. `structure_tet` 还需用户配置 SimLab 启动器、meshopt 和 input-clean 脚本；脚本由用户提供并审查。
 
-## 调用方式
+## 调用方式（MCP 优先，严禁裸跑旧 PATH 与全盘盲扫）
+
+优先调用已绑定的 `cae-toolkit` MCP（`cae_capabilities`、`cae_invoke`）；禁止在终端裸跑可能命中旧环境的 `cae`，CLI 兜底使用 `%LOCALAPPDATA%\CAEToolkit\current\venv\Scripts\python.exe -I -m cae_toolkit.cli`。指定输入路径不存在且无附件时立即停止报阻塞，严禁递归扫描盘符根目录。
 
 ```bash
 cae run screwmesh -- inspect --input <input.hm> --components <组件名> --wait

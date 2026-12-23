@@ -45,7 +45,9 @@ description: 使用无 GUI HyperMesh/SimLab 按脚本默认参数生成并自动
 4. 确认输入 SHA、实际组件 ID、全局 XY 角点和输出目录。
 5. STP/STEP 可以直接交给本项目导入和生成，不需上游另存转换 HM；HM 输入固定原路径交付。优化/检查要求已有网格的 HM。
 
-## 调用方式
+## 调用方式（MCP 优先，严禁裸跑旧 PATH 与全盘盲扫）
+
+优先调用已绑定的 `cae-toolkit` MCP（`cae_capabilities`、`cae_invoke`）；禁止在终端裸跑可能命中旧环境的 `cae`，CLI 兜底使用 `%LOCALAPPDATA%\CAEToolkit\current\venv\Scripts\python.exe -I -m cae_toolkit.cli`。指定输入路径不存在且无附件时立即停止报阻塞，严禁递归扫描盘符根目录。
 
 ```bash
 cae run tet-mesh-opt -- inspect --input <model.stp或model.hm> --components <ID1,ID2> --wait

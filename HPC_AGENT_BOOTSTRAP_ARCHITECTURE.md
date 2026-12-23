@@ -16,11 +16,13 @@ powershell -File scripts/bootstrap.ps1 -Profile full -NonInteractive -Yes
 - 只安装选定 Skill 对应的项目；
 - 只读发现当前执行机本地 HyperMesh（单版本自动采用并生成每机独立的 `threebar.toml` 与 MCP 环境变量，多版本需 `-HmbatchPath` 显式确认，不跨机共享 `venv` 或硬编码开发机路径）；
 - 只构建选定 Skill ZIP；
-- 在目标员工私有配置中注册 `cae-toolkit-<配置摘要>` MCP，保留既有服务，不覆盖共享 MCP；
+- 在目标员工私有配置中注册 `cae-toolkit` / `cae-toolkit-<配置摘要>` MCP，保留既有非 CAE 服务，不覆盖共享 MCP；
+- 写入 `config\machine_env.json`（仅白名单非敏感路径），使 `cae-toolkit` MCP 与 `cae run` CLI 行为一致；
+- 支持 **方案 A 一键跟机切换**（`scripts/switch-here.ps1`）：在 `%LOCALAPPDATA%\CAEToolkit\current\` 维护每台电脑唯一的统一环境，并将指定小队或数字员工的 `runtime_id`、统一 `cae-toolkit` MCP 与最新 Skill 一键切到当前电脑；
 - 只绑定选定 Skill 到当前 Agent；
-- 生成 `bootstrap-receipt.json`。
+- 生成 `bootstrap-receipt.json` / `switch-receipt.json`。
 
-多人推广与换机迁移默认采用“每人在各自 Windows 电脑运行本地 HyperMesh + 各自绑定本机 Runtime 的独立数字员工”，详见 `TEAM_ONBOARDING.md`。
+换电脑跟机与多人接入详见 `TEAM_ONBOARDING.md`。
 
 `scripts/bootstrap_hpc.ps1` 保留为兼容入口，等价于 `-Skill hpcbridge`。下文 HPC 专属细节继续适用。
 

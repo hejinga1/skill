@@ -49,7 +49,9 @@ Windows HyperMesh 2020 上已有 HM，包含单个未切分、无已有单元的
 4. 确认尺寸采用模型原坐标单位，不自动推断或转换为 mm。
 5. 告知用户 run 会启动 HyperMesh 并写入冻结副本；不检查或管理许可证。HyperMesh 安装须提供 Abaqus explicit 模板，driver 会从 `TEMPLATES_DIR` 自动解析并写入作业临时 `hypermesh.ini`。
 
-## 调用方式
+## 调用方式（MCP 优先，严禁裸跑旧 PATH 与全盘盲扫）
+
+优先调用已绑定的 `cae-toolkit` MCP（`cae_capabilities`、`cae_invoke`）；禁止在终端裸跑可能命中旧环境的 `cae`，CLI 兜底使用 `%LOCALAPPDATA%\CAEToolkit\current\venv\Scripts\python.exe -I -m cae_toolkit.cli`。指定输入路径不存在且无附件时立即停止报阻塞，严禁递归扫描盘符根目录。
 
 ```bash
 cae run glassmesh -- plan --input <input.hm> --component <组件名> --output <new-output.hm> --parameters '<JSON>'

@@ -32,7 +32,9 @@ description: 将明确指定的屏蔽盖 STP/STEP/HM 划分为混合 Hex8/Wedge6
 3. 确认输入存在、可读且为 `.stp/.step/.hm`。STP/STEP 的目标固定为同目录 `<输入stem>-mesh.hm` 且不得已存在；HM 的 `output_path` 必须省略或等于输入。
 4. 用 inspect 获取真实组件/Solid ID、料厚和源/目标面组；ID 与输入 SHA 绑定。
 
-## 调用方式
+## 调用方式（MCP 优先，严禁裸跑旧 PATH 与全盘盲扫）
+
+优先调用已绑定的 `cae-toolkit` MCP（`cae_capabilities`、`cae_invoke`）；禁止在终端裸跑可能命中旧环境的 `cae`，CLI 兜底使用 `%LOCALAPPDATA%\CAEToolkit\current\venv\Scripts\python.exe -I -m cae_toolkit.cli`。指定输入路径不存在且无附件时立即停止报阻塞，严禁递归扫描盘符根目录。
 
 ```bash
 cae run pingbigaimesh -- inspect --input <input.stp> --components <组件名> --wait

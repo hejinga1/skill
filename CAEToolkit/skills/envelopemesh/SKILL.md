@@ -25,7 +25,9 @@ description: 将明确指定的 HM 包络组件或实体划分为 Hex8 网格，
 3. 输入必须为 `.hm`，输出必须为不存在的新 HM，输出父目录存在。
 4. 用 inspect 核对目标、已有单元和包围盒；目标组件不得已有单元或 `_envTmp*` 残留。
 
-## 调用方式
+## 调用方式（MCP 优先，严禁裸跑旧 PATH 与全盘盲扫）
+
+优先调用已绑定的 `cae-toolkit` MCP（`cae_capabilities`、`cae_invoke`）；禁止在终端裸跑可能命中旧环境的 `cae`，CLI 兜底使用 `%LOCALAPPDATA%\CAEToolkit\current\venv\Scripts\python.exe -I -m cae_toolkit.cli`。指定输入路径不存在且无附件时立即停止报阻塞，严禁递归扫描盘符根目录。
 
 ```bash
 cae run envelopemesh -- inspect --input <input.hm> --components <组件名> --wait

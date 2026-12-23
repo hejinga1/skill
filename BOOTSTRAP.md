@@ -156,9 +156,34 @@ HPC 可追加：
 
 `-ReplaceLegacyDirectHpc` 已退役，传入会停止，不再删除旧私有 Skill 或移除旧 MCP。
 
-## 7. TeamX 自动绑定与每机本地 HyperMesh
+## 7. TeamX 自动绑定、方案 A 一键跟机与本机软件发现
 
-> 多人推广、换电脑迁移与“每人在自己电脑跑本地 HyperMesh”完整手册见 [`TEAM_ONBOARDING.md`](TEAM_ONBOARDING.md)。
+> 方案 A（单机统一环境 + 一键跟机切换）与多人各自接入完整手册见 [`TEAM_ONBOARDING.md`](TEAM_ONBOARDING.md)。
+
+### 方式一：方案 A — 一键把小队/数字员工切到当前电脑（推荐）
+
+每台 Windows 电脑只维护一套统一环境 `%LOCALAPPDATA%\CAEToolkit\current\`（含全部 12 个 CAE 包、`config\machine_env.json`、`config\threebar.toml`、`config\stiffnesspost.toml`、保留的 `hpcbridge.toml` 与 `mcp\cae-toolkit.json`），并自动将 `current\venv\Scripts` 前置到用户 `PATH`：
+
+```powershell
+# 单版本 HyperMesh 电脑：
+powershell -File scripts/switch-here.ps1 `
+  -Squad "三杆弯仿真小队" `
+  -Yes
+
+# 多版本 HyperMesh 电脑（显式指定版本，不猜测）：
+powershell -File scripts/switch-here.ps1 `
+  -Squad "三杆弯仿真小队" `
+  -Provider stepcode `
+  -HmbatchPath "C:\Program Files\Altair\2020\hwdesktop\hm\bin\win64\hmbatch.exe" `
+  -Yes
+```
+
+`switch-here.ps1` 自动完成：
+1. 识别当前电脑在线 TeamX Runtime（可用 `-Provider` 或 `-RuntimeId` 显式指定），拒绝修改正在 `working` 或 `mcp_config_redacted=true` 的员工；
+2. 通过 `bootstrap.ps1 -Unified -Profile full` 原地构建/更新 `%LOCALAPPDATA%\CAEToolkit\current\`，自动发现本机 HyperMesh/Abaqus 并保留本机已有 `hpcbridge.toml`；
+3. 保留所有非 CAE MCP 服务，将旧电脑失效 `cae-toolkit*` 替换为本机统一 `cae-toolkit`，批量更新目标员工的 `runtime_id`、兼容 `model` 与最新 Skill，并读回核验写入 `current\switch-receipt.json`。
+
+### 方式二：单个数字员工选择性绑定（`bootstrap.ps1`）
 
 ```powershell
 powershell -File scripts/bootstrap.ps1 `
@@ -168,6 +193,8 @@ powershell -File scripts/bootstrap.ps1 `
   -AgentName "<绑定到本机Runtime的数字员工名>" `
   -NonInteractive -Yes
 ```
+
+加 `-Unified` 可安装到 `%LOCALAPPDATA%\CAEToolkit\current`；也支持 `-AbaqusPath`、`-StiffnessPostConfig`、`-HmbatchPath`、`-TemplatePath`、`-ThreeBarConfig`。
 
 ### 本机 HyperMesh 自动发现与多版本指定
 

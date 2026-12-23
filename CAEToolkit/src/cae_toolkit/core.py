@@ -40,6 +40,52 @@ def runtime_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+MACHINE_ENV_ALLOWLIST = frozenset({
+    "THREEBAR_CONFIG", "THREEBAR_HMBATCH_PATH", "THREEBAR_TEMPLATE_PATH", "THREEBAR_BUNDLE",
+    "HPCBRIDGE_CONFIG",
+    "STIFFNESS_POST_CONFIG", "STIFFNESS_POST_ABAQUS_EXECUTABLE",
+    "HYPERMESH_EXPERT_CONFIG",
+    "HYPERMESH_BATCH_EXE", "GEOM_CLEAN_ROOT",
+    "TET_MESH_OPT_HYPERMESH_PATH", "TET_MESH_OPT_SIMLAB_PATH", "TET_MESH_OPT_CONFIG",
+    "GLASSMESH_HYPERMESH_PATH", "GLASSMESH_CONFIG",
+    "PINGBIGAIMESH_HYPERMESH_PATH", "PINGBIGAIMESH_CONFIG",
+    "ENVELOPEMESH_HYPERMESH_PATH", "ENVELOPEMESH_CONFIG",
+    "SCREWMESH_HYPERMESH_PATH", "SCREWMESH_CONFIG",
+    "PCBMESH_HYPERMESH_PATH", "PCBMESH_CONFIG",
+    "FPCMESH_HYPERMESH_PATH", "FPCMESH_CONFIG",
+})
+
+
+def load_machine_env() -> dict[str, str]:
+    """Load allowlisted non-secret local machine path defaults next to this venv or unified root."""
+    if os.environ.get("CAE_TOOLKIT_DISABLE_MACHINE_ENV"):
+        return {}
+    candidates = [
+        Path(sys.prefix).resolve().parent / "config" / "machine_env.json",
+        data_dir() / "current" / "config" / "machine_env.json",
+    ]
+    seen: set[str] = set()
+    for path in candidates:
+        key = str(path).casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        if not path.is_file():
+            continue
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(raw, dict):
+            continue
+        return {
+            str(k): str(v)
+            for k, v in raw.items()
+            if k in MACHINE_ENV_ALLOWLIST and isinstance(v, str) and v.strip()
+        }
+    return {}
+
+
 def _read_json(path: Path) -> dict:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -138,6 +184,8 @@ def run_project(project_id: str, arguments: list[str], registry: dict | None = N
         raise ToolkitError(f"Command for {project_id} is not installed: {project['command'][0]}")
     command = [executable, *project["command"][1:], *arguments]
     env = os.environ.copy()
+    for key, value in load_machine_env().items():
+        env.setdefault(key, value)
     scripts = sysconfig.get_path("scripts")
     parent_path = env.get("PATH", "")
     env["PATH"] = scripts + (os.pathsep + parent_path if parent_path else "")

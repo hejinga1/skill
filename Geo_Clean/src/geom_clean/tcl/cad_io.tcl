@@ -33,7 +33,7 @@ proc ::GeomClean::References {entity id {flags 7} {reverse 0}} {
     return $result
 }
 proc ::GeomClean::ReferencesJson {references} {
-    set fields {}; foreach {entity ids} $references {lappend fields $entity [Numbers $ids]}
+    set fields {}; foreach {entity ids} $references {lappend fields $entity [CompactIdsJson $ids]}
     return [Object $fields]
 }
 proc ::GeomClean::ReferenceSnapshot {} {
@@ -56,7 +56,7 @@ proc ::GeomClean::Components {{memberships {}}} {
         foreach entity {solids surfs lines points elems nodes} {
             set ids [ComponentIds $entity $component]
             lappend counts $entity [llength $ids]
-            lappend entries $entity [Numbers $ids]
+            lappend entries $entity [CompactIdsJson $ids]
         }
         set props null
         foreach data {property.id propertyid} {

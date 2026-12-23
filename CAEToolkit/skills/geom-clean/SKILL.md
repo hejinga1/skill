@@ -35,10 +35,13 @@ description: 将 STEP/HM 导入隔离副本，完成几何清理、修复、封�
 4. 明确本次是完整清理还是仅分类。完整清理发现破面、缺口、游离面或多余重复面等可修复缺陷时，直接自动修复并复检，不询问是否修复；只有证据不足、用途不明或无法可靠修复时才停止该项并报告。
 5. 保留 CAD 尺度；单位未知记录为 `unknown`，不能自行解释为 mm。
 
-## 调用方式
+## 调用方式（MCP 优先，严禁全盘盲扫）
+
+- **第一优先**：通过已绑定的 `cae-toolkit` MCP 调用 `cae_capabilities` 与 `cae_invoke(project_id="geom-clean", arguments=[...])`；禁止在终端裸跑可能命中旧环境的 `cae`。CLI 兜底使用 `%LOCALAPPDATA%\CAEToolkit\current\venv\Scripts\python.exe -I -m cae_toolkit.cli run geom-clean -- <参数>`。
+- **禁止全盘盲扫找文件**：指定输入文件不存在且无工单附件/中转路径时，立即停止报阻塞，严禁递归扫描 `C:\`/`D:\` 等盘符根目录。
 
 ```bash
-cae run geom-clean -- --help
+cae run geom-clean -- --runtime-info
 cae run geom-clean -- <input.step>
 cae run geom-clean -- --input <input.hm> --classify-only --output-dir <已存在输出目录>
 cae run geom-clean -- --input <input.hm> --in-place-hm

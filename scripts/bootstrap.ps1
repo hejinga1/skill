@@ -13,8 +13,11 @@ param(
     [string]$Profile = "",
     [string]$HpcBridgeConfig = "",
     [string]$ThreeBarConfig = "",
+    [string]$StiffnessPostConfig = "",
     [string]$HmbatchPath = "",
     [string]$TemplatePath = "",
+    [string]$AbaqusPath = "",
+    [switch]$Unified,
     [string]$AgentId = "",
     [string]$AgentName = "",
     [string]$Multica = "",
@@ -55,8 +58,11 @@ if ($Skills) { $Arguments += @("--skills", $Skills) }
 if ($Profile) { $Arguments += @("--profile", $Profile) }
 if ($HpcBridgeConfig) { $Arguments += @("--hpcbridge-config", $HpcBridgeConfig) }
 if ($ThreeBarConfig) { $Arguments += @("--threebar-config", $ThreeBarConfig) }
+if ($StiffnessPostConfig) { $Arguments += @("--stiffness-post-config", $StiffnessPostConfig) }
 if ($HmbatchPath) { $Arguments += @("--hmbatch-path", $HmbatchPath) }
 if ($TemplatePath) { $Arguments += @("--template-path", $TemplatePath) }
+if ($AbaqusPath) { $Arguments += @("--abaqus-path", $AbaqusPath) }
+if ($Unified) { $Arguments += "--unified" }
 if ($AgentId) { $Arguments += @("--agent-id", $AgentId) }
 if ($AgentName) { $Arguments += @("--agent-name", $AgentName) }
 if ($Multica) { $Arguments += @("--multica", $Multica) }

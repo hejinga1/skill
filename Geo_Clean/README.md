@@ -1,4 +1,4 @@
-# Geom-Clean 1.0.3（本地整改版，未发布）
+# Geom-Clean 1.0.4（本地整改版，未发布）
 
 按独立GitLab仓库交付，CI标准构建和隔离安装方案见[docs/GITLAB.md](docs/GITLAB.md)；本机不再要求先生成安装包。
 

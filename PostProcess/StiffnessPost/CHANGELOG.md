@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3（本机 Abaqus 自动发现与只读 `software_discovery`，未发布）
+
+- 新增只读软件发现模块 `stiffness_post.software_discovery`，按 `STIFFNESS_POST_ABAQUS_EXECUTABLE` / `ABAQUS_EXECUTABLE` > 配置文件 `software.abaqus_executable` > 本机唯一发现的 `SMALauncher.exe` 顺序解析；多版本返回 `needs_confirmation` 不猜版本。
+- `runtime_info` 返回 `software_discovery.abaqus` 并校核文件存在性；配合根目录 `scripts/bootstrap.ps1 -Unified` 与 `scripts/switch-here.ps1` 自动生成本机隔离的 `stiffnesspost.toml`。
+
 ## 未发布：第三轮三项 Review 修复
 
 - 输出/输入分目录、成果和检查点使用规范路径，删除前校验保留集合，修复 Windows 尾点/尾空格别名误删及快照定位问题。
