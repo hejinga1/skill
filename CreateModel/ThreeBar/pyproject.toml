@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "threebar-assistant"
-version = "0.3.13"
+version = "0.3.14"
 description = "Staged HyperMesh three-point-bend HM modelling and FRONT/BACK INP export"
 requires-python = ">=3.11"
 dependencies = []

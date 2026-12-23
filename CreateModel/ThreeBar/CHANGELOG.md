@@ -1,5 +1,11 @@
 # 发布记录
 
+## 0.3.14（H04 新塑胶材料独立命名为 `PBT40D` 并恢复历史 `PBT40G`/`PBT40GCOH`，未发布）
+
+- `Mat/MaterialMapping.csv` 新增条目 `235,PBT-40GF-H04-DP,PBT-40GF-DP,PBT40D,塑胶,`，新增 `Mat/ExplicitMat/PBT-40GF-DP.inp`（`*MATERIAL, NAME=PBT-40GF-DP`，H04 线性 Drucker-Prager + 21 点拉伸硬化 + Ductile 损伤 `Gf=0.8`）。
+- 将 `3bar.tcl`（`PlasticMaterialShortName`）与 `3bar_batch.tcl`（`plastic_material`）的默认塑胶简写更新为 **`PBT40D`**（对应组件名如 `MID-PLASTIC-TM-PBT40D`）。
+- 恢复历史 `Mat/ExplicitMat/PBT-40GF.inp`（`PBT40G`）与 `Mat/ExplicitMat/PBT-40GF-COHESIVE.inp`（`PBT40GCOH`）原内容，避免影响依赖旧简写的模型；`AL6013A-T6.inp`（`AL6013`）与默认 COHESIVE（`QUADS 50/60/60` + `BK POWER=2.0`, `0.1/0.15/0.15`）保持 H04 标定版。
+
 ## 0.3.13（H04 材料库与 COHESIVE 默认预设升级及 hmbatch 隔离重试，未发布）
 
 - 内置默认材料库升级为 H04 最终标定卡片（来源 `Mid-frame-3pb-final.inp`）：

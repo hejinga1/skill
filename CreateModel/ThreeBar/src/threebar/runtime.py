@@ -263,7 +263,7 @@ class NativeRunner:
             options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
             response = root / "response.txt"
             native_log = root / "native.log"
-            max_startup_retries = 2
+            max_startup_retries = 4
             for attempt in range(max_startup_retries + 1):
                 stopped = False
                 with (root / "stdout.log").open("wb") as log:

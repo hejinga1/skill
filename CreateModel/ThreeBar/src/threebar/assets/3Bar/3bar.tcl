@@ -69,7 +69,7 @@ namespace eval ::ThreeRodBend {
 	variable AutoMetalComp ""
 	variable AutoPlasticComp ""
 	variable MetalMaterialShortName "AL6013"
-	variable PlasticMaterialShortName "PBT40GCOH"
+	variable PlasticMaterialShortName "PBT40D"
 	variable MaterialMappingPath [file join $ScriptDir "Mat/MaterialMapping.csv"]
 	variable MaterialLibraryPath [file join $ScriptDir "Mat/ExplicitMat"]
 	variable AutoTieTolerance 0.1

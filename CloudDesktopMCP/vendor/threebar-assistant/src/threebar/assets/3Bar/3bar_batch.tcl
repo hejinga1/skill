@@ -1385,9 +1385,9 @@ proc ::Batch::ActionImportStep {} {
 
     # 组件名里嵌材料名：用户换材料时组件名跟着变，下游按名字认组件才不会错。
     set metalMat [string trim [::Batch::Get metal_material "AL6013"]]
-    set plasticMat [string trim [::Batch::Get plastic_material "PBT40GCOH"]]
+    set plasticMat [string trim [::Batch::Get plastic_material "PBT40D"]]
     if {$metalMat eq ""} { set metalMat "AL6013" }
-    if {$plasticMat eq ""} { set plasticMat "PBT40GCOH" }
+    if {$plasticMat eq ""} { set plasticMat "PBT40D" }
     set metalName [string trim [::Batch::Get metal_component_name ""]]
     if {$metalName eq ""} { set metalName "MID-METAL-TM-$metalMat" }
     set plasticName [string trim [::Batch::Get plastic_component_name ""]]

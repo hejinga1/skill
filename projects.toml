@@ -93,7 +93,7 @@ native_validation = "not_end_to_end_verified"
 [[projects]]
 id = "threebar-assistant"
 path = "CreateModel/ThreeBar"
-version = "0.3.13"
+version = "0.3.14"
 package = "threebar-assistant"
 module = "threebar"
 cli = "threebar-assistant"

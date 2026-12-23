@@ -1,8 +1,8 @@
-# 3Bar Assistant 0.3.13 — 三杆弯建模与 INP 导出（独立包）
+# 3Bar Assistant 0.3.14 — 三杆弯建模与 INP 导出（独立包）
 
 独立GitLab仓库的CI构建/隔离安装和上传边界见[docs/GITLAB.md](docs/GITLAB.md)。
 
-本地0.3.13整改，未发布：将标定后的 **H04 材料库与 COHESIVE 界面参数**升级为默认材料库与默认预设——更新内置 `AL6013A-T6.inp`（`ρ=0.00278, E=67758.5`, 63 点原始塑性表）、`PBT-40GF.inp` 与 `PBT-40GF-COHESIVE.inp`（`ρ=0.00156, E=6402.19`, 线性 Drucker-Prager + 21 点拉伸硬化 + Ductile 损伤 `Gf=0.8`），并将默认 COHESIVE 参数切换为 `QUADS 50/60/60 MPa` + `BK POWER=2.0` + `0.1/0.15/0.15 N/mm`（仍支持显式切换 `MAXS`/`NONE`/`POWER LAW`）。同时在 `runtime.py` 增加隔离 `TEMP`/`ALTAIR_HOME` 与 pre-TCL 启动瞬态重试，提升与 HyperMesh GUI 并存时的批处理稳定性。已在本机 HyperMesh 2020 `hmbatch` 完成默认 H04 材料导入 + 建三杆 + 七项全过 + INP 导出与验收全流程验证。
+本地0.3.14整改，未发布：将标定后的 **H04 材料库与 COHESIVE 界面参数**升级为默认材料库与默认预设——新增独立塑胶材料简写 **`PBT40D`**（`Mat/ExplicitMat/PBT-40GF-DP.inp`，`ρ=0.00156, E=6402.19`, 线性 Drucker-Prager + 21 点拉伸硬化 + Ductile 损伤 `Gf=0.8`）并设为默认塑胶简写，更新 `AL6013A-T6.inp`（简写 `AL6013`，`ρ=0.00278, E=67758.5`, 63 点原始塑性表），同时保留历史 `PBT40G`（`PBT-40GF.inp`）与 `PBT40GCOH`（`PBT-40GF-COHESIVE.inp`）不变；默认 COHESIVE 参数为 `QUADS 50/60/60 MPa` + `BK POWER=2.0` + `0.1/0.15/0.15 N/mm`。已在本机 HyperMesh 2020 `hmbatch` 完成 `AL6013` + `PBT40D` 自动材料导入、建三杆、七项全过及 INP 验收。
 
 本项目以可移植 Python 核心为唯一执行入口，通过 CLI、stdio MCP 或可选 Hermes 原生插件，为有 HyperMesh 2020/hmbatch 和 Abaqus Explicit 模板的 Windows 执行机提供“上游已网格化模型 → 创建并划分三杆 → 三杆弯 HM 副本 → Abaqus Explicit FRONT/BACK INP”的完整**受控流程**。核心无任何 harness 依赖，可从 GitLab 安装后被任意 Agent 或项目调用；Hermes 原生插件作为可选集成示例位于 `integrations/hermes-plugin/`（未安装/未启用）。不会修改现有 Hermes gateway、插件或 config.yaml；工具默认不在任何 profile 中注册。Tcl、材料/网格/Tie 脚本及 172 份材料卡随仓库分发（`src/threebar/assets/3Bar/`），执行器会把它们复制到一次性工作区，机器专属 `hypermesh.ini` 也只在该工作区生成。
 
@@ -22,7 +22,7 @@
 ```bash
 # 在本项目目录，首次在 config/local.toml 配好执行机器路径，或设 THREEBAR_CONFIG
 PYTHONPATH=src python -m threebar.cli check-dependencies
-PYTHONPATH=src python -m threebar.cli prepare-case --input 'C:/models/input.hm' --metal-component 'MID-METAL-TM-AL6013' --plastic-component 'MID-PLASTIC-TM-PBT40GCOH'
+PYTHONPATH=src python -m threebar.cli prepare-case --input 'C:/models/input.hm' --metal-component 'MID-METAL-TM-AL6013' --plastic-component 'MID-PLASTIC-TM-PBT40D'
 ```
 
 独立调用省略 `--output-dir` 时自动在源文件同目录创建 `<源文件名>_3bar\`，成功后保留 `<源文件名>_3bar.hm` 与两个短名 INP。队长全流程必须使用 `--staged-hm`：输入为第一步另存的 `<简洁基名>-01.hm`，输出目录为该 HM 所在目录，成功后只保留该 HM 与 `<HM stem>_FRONT_<load>.inp` / `<HM stem>_BACK_<load>.inp`，不保留第二个 HM。NewTetmesh 任务目录和 INP 导出暂存放到 diagnostics_dir，任务成功后删除。

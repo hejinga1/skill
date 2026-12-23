@@ -58,7 +58,7 @@
       "description": "FPC thin-wall Hex8 meshing"
     },
     "threebar": {
-      "version": "0.3.13",
+      "version": "0.3.14",
       "package": "threebar-assistant",
       "command": "threebar-assistant",
       "command_env": "CAE_THREEBAR_CMD",
