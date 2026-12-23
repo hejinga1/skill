@@ -211,4 +211,4 @@ ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -p <端口> <账号>@<登录�
 - 当前 profile 工作区：从 `hpc_onboarding_status` 返回的 `profile.workspace` / `workspace_posix` 读取，不写死目录。
 - 站点参考文件：站点参考文件必须由站点配置或用户明确提供。EHPC 部署宿主分别用 `SITE_REFERENCE_ENV`、`SITE_REFERENCE_SUBMIT` 提供 `abaqus_v6.env` 与 `Abaqus-owner_FRONT_250.sh` 的实际位置；缺失时停止相关操作并请求配置，不猜测文件名对应的绝对路径。
 - 站点参考文件（历史文件名记录，实际位置必须由 `SITE_REFERENCE_ENV` / `SITE_REFERENCE_SUBMIT` 动态提供）：`abaqus_v6.env`、`Abaqus-owner_FRONT_250.sh`。
-- 关键站点约定：`std.out`/`std.err`、`DSY_Force_OS=linux_a64`、`I_MPI_FABRICS='shm:tcp'`、`srun hostname` 生成 `mp_host_list`、`SMALauncher`、`mp_mode=MPI`、`double=off`。不得擅自替换为其它 MPI fabric、精度或输出文件名。
+- 关键站点约定：`std.out`/`std.err`、`DSY_Force_OS=linux_a64`、`I_MPI_FABRICS='shm:tcp'`、`srun hostname` 生成 `mp_host_list`、`SMALauncher`、`mp_mode=MPI`、`double=off`。三杆弯等 Abaqus 显式求解任务在工单未另行指定墙时时默认 `time="24:00:00"`（不得自行缩减为 `04:00:00`）。不得擅自替换为其它 MPI fabric、精度或输出文件名。

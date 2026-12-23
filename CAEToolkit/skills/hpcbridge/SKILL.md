@@ -251,7 +251,7 @@ EHPC 站点模板位于：
 HPC/HPCBridge/deploy/ehpc/hpcbridge.toml.example
 ```
 
-关键约定：`std.out`/`std.err`、`DSY_Force_OS=linux_a64`、`I_MPI_FABRICS='shm:tcp'`、`srun hostname` 生成 `mp_host_list`、`SMALauncher`、`mp_mode=MPI`、`double=off`。不得擅自更改为其它 MPI fabric、精度或输出文件名。其它站点不要复用 EHPC 的许可服务器和安装路径。
+关键约定：`std.out`/`std.err`、`DSY_Force_OS=linux_a64`、`I_MPI_FABRICS='shm:tcp'`、`srun hostname` 生成 `mp_host_list`、`SMALauncher`、`mp_mode=MPI`、`double=off`。三杆弯等 Abaqus 显式求解任务在工单未另行指定墙时时默认 `time="24:00:00"`（严禁自行缩减为 `04:00:00`）。不得擅自更改为其它 MPI fabric、精度或输出文件名。其它站点不要复用 EHPC 的许可服务器和安装路径。
 
 ## 输出与验收
 

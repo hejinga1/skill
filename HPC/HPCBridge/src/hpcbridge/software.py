@@ -69,6 +69,8 @@ def definition(config, name):
             raise RequestError("INVALID_CONFIGURATION", "double must be on or off")
         if not isinstance(value.get("nolicensecheck", False), bool):
             raise RequestError("INVALID_CONFIGURATION", "nolicensecheck must be a boolean")
+    _string_field(value, "default_memory", r"[1-9][0-9]*[KMGTP]")
+    _string_field(value, "default_time", r"(?:[0-9]+-)?[0-9]+:[0-5][0-9]:[0-5][0-9]")
     for key in ("success_markers", "failure_markers"):
         markers = value.get(key, [])
         if not isinstance(markers, list) or any(not isinstance(word, str) or not word or len(word) > 512 for word in markers):
@@ -156,7 +158,14 @@ def render(config, name, files, resources, parameters, job_name):
     item = definition(config, name)
     if item.get("foreground") is not True:
         raise RequestError("NEEDS_SOFTWARE_CONFIGURATION", "Confirm the configured launcher waits for the actual solver process; set foreground=true")
-    values = {"nodes": 1, "ntasks": 1, "cpus_per_task": 1, "memory": "1G", "time": "01:00:00", **resources}
+    values = {
+        "nodes": 1,
+        "ntasks": 1,
+        "cpus_per_task": 1,
+        "memory": item.get("default_memory") or "1G",
+        "time": item.get("default_time") or "01:00:00",
+        **resources,
+    }
     if set(values) - {"nodes", "ntasks", "cpus_per_task", "memory", "time"}:
         raise RequestError("INVALID_ARGUMENTS", "Unknown resource field")
     for key in ("nodes", "ntasks", "cpus_per_task"):
