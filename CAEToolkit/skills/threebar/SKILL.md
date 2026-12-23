@@ -78,16 +78,16 @@ cae run threebar -- execute-case --plan <ready_to_confirm计划JSON> --confirmed
 | `mass_scaling_frequency` | 正整数，默认 1 | 质量缩放频率 |
 | `output_field_interval` | 正数，默认 0.1 | 场输出采样间隔 |
 | `output_history_interval` | 正数，默认 0.01 | 历史输出采样间隔 |
-| `cohesive_criterion` | `MAXS` / `QUADS`，默认 `MAXS` | COHESIVE 损伤起始准则 |
-| `cohesive_normal_stress` | 正数，默认 35 | COHESIVE 法向起始应力（单位与模型一致） |
-| `cohesive_shear_stress_1` | 正数，默认 35 | COHESIVE 第一切向起始应力 |
-| `cohesive_shear_stress_2` | 正数，默认 35 | COHESIVE 第二切向起始应力 |
-| `cohesive_mixed_mode` | `NONE` / `BK` / `POWER LAW`，默认 `NONE` | COHESIVE 能量损伤演化混合模式 |
-| `cohesive_fracture_energy` | 正数，默认 0.01（仅 `NONE` 模式） | 单一断裂能；`BK`/`POWER LAW` 模式下不可显式传入，规范化为 `null` |
-| `cohesive_power` | 正数（`BK` / `POWER LAW` 必填） | 混合模式指数 `POWER`；`NONE` 模式必须为 `null`，不做静默默认 |
-| `cohesive_normal_fracture_energy` | 正数（`BK` / `POWER LAW` 必填） | 法向临界断裂能 `G_Ic`；`NONE` 模式必须为 `null` |
-| `cohesive_shear_fracture_energy_1` | 正数（`BK` / `POWER LAW` 必填） | 第一切向临界断裂能 `G_IIc`；`NONE` 模式必须为 `null` |
-| `cohesive_shear_fracture_energy_2` | 正数（`BK` / `POWER LAW` 必填） | 第二切向临界断裂能 `G_IIIc`；`NONE` 模式必须为 `null` |
+| `cohesive_criterion` | `MAXS` / `QUADS`，默认 `QUADS`（H04 预设） | COHESIVE 损伤起始准则 |
+| `cohesive_normal_stress` | 正数，默认 50 | COHESIVE 法向起始应力（单位与模型一致） |
+| `cohesive_shear_stress_1` | 正数，默认 60 | COHESIVE 第一切向起始应力 |
+| `cohesive_shear_stress_2` | 正数，默认 60 | COHESIVE 第二切向起始应力 |
+| `cohesive_mixed_mode` | `NONE` / `BK` / `POWER LAW`，默认 `BK`（H04 预设） | COHESIVE 能量损伤演化混合模式 |
+| `cohesive_fracture_energy` | 正数（仅 `NONE` 模式必填；默认 `null`） | 单一断裂能；`BK`/`POWER LAW` 模式下不可显式传入，规范化为 `null` |
+| `cohesive_power` | 正数，默认 `2.0`（`BK` / `POWER LAW` 必填） | 混合模式指数 `POWER`；`NONE` 模式规范化为 `null` |
+| `cohesive_normal_fracture_energy` | 正数，默认 `0.1`（`BK` / `POWER LAW` 必填） | 法向临界断裂能 `G_Ic`；`NONE` 模式规范化为 `null` |
+| `cohesive_shear_fracture_energy_1` | 正数，默认 `0.15`（`BK` / `POWER LAW` 必填） | 第一切向临界断裂能 `G_IIc`；`NONE` 模式规范化为 `null` |
+| `cohesive_shear_fracture_energy_2` | 正数，默认 `0.15`（`BK` / `POWER LAW` 必填） | 第二切向临界断裂能 `G_IIIc`；`NONE` 模式规范化为 `null` |
 | `preserve_existing_materials` | 布尔，默认 `false` | 人工已在 HM 赋好自定义材料时设为 `true`：跳过 `MaterialMapping.csv` 查表与 `*-TM-*` 命名限制，原样保留已有材料卡片并核验属性/材料/沙漏绑定 |
 | `export_directions` | `["FRONT"]` / `["BACK"]` / `["FRONT","BACK"]`，默认双方向 | 按人工指令指定导出方向 |
 | `output_stress_strain` | 布尔，默认 `true` | 是否输出 `ALL_ALLPHONECOAT_S`（`S/LE/SDEG/STATUS`）；设为 `false` 时仅输出 `U/PEEQ/CSTRESS/CSDMG` 与历史曲线 |

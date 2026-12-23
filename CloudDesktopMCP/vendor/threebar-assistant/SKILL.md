@@ -1,7 +1,7 @@
 ---
 name: threebar-assistant
 description: Build confirmed three-point-bend HM models and FRONT/BACK INP on Windows.
-version: 0.3.12
+version: 0.3.13
 platforms: [windows]
 metadata:
   hermes:
@@ -83,7 +83,7 @@ metadata:
 
 ## INP参数验收
 
-parameters.mass_scaling_frequency为正整数，默认1；mass_scale是DT时间增量，不能当质量倍数。COHESIVE 界面参数默认沿用原预设（`cohesive_criterion="MAXS"`、三向应力 `35/35/35`、`cohesive_mixed_mode="NONE"`、`cohesive_fracture_energy=0.01`）；切换 `cohesive_criterion="QUADS"` 或 `cohesive_mixed_mode="BK"/"POWER LAW"` 时，必须在 `parameters` 中显式提供经用户确认的 `cohesive_power` 及三向临界断裂能（`cohesive_normal_fracture_energy` / `cohesive_shear_fracture_energy_1` / `cohesive_shear_fracture_energy_2`），且不能与单一 `cohesive_fracture_energy` 混用。多金属中框需要多对 COHESIVE 时，在 `prepare_case` 中显式传入 `cohesive_pairs`（必须包含主 `metal_component`/`plastic_component` 配对，所有成员须在模型中且参与计算）。真实输出与计划参数/方向/采样及 COHESIVE 卡片与接触分配匹配后才接受，文件名（例如7mm）不能代替实际BOUNDARY。
+parameters.mass_scaling_frequency为正整数，默认1；mass_scale是DT时间增量，不能当质量倍数。COHESIVE 界面默认预设已更新为 H04 标定参数（`cohesive_criterion="QUADS"`、三向应力 `50/60/60 MPa`、`cohesive_mixed_mode="BK"`、`cohesive_power=2.0`、三向临界断裂能 `0.1/0.15/0.15 N/mm`、`cohesive_fracture_energy=null`），对应默认内置材料库中的 `AL6013A-T6`（`ρ=0.00278, E=67758.5`, 63 点塑性）和 `PBT-40GF`/`PBT-40GF-COHESIVE`（`ρ=0.00156, E=6402.19`, 线性 Drucker-Prager + Ductile 损伤 `Gf=0.8`）。如需回退旧单断裂能模式（`cohesive_mixed_mode="NONE"`），必须显式传入 `cohesive_fracture_energy`（且不得同时传混合模式字段）。多金属中框需要多对 COHESIVE 时，在 `prepare_case` 中显式传入 `cohesive_pairs`（必须包含主 `metal_component`/`plastic_component` 配对，所有成员须在模型中且参与计算）。真实输出与计划参数/方向/采样及 COHESIVE 卡片与接触分配匹配后才接受，文件名（例如7mm）不能代替实际BOUNDARY。
 
 返回inp_validation及solver_ready=false；case_parameters_only检查不等于完整模型/材料/接触或求解有效。复杂多部件/多金属/多接触图按明确范围检查，不能为了旧接口自动合并/删附件。未支持的作用域/依赖明确停止，旧计划重新准备确认。
 

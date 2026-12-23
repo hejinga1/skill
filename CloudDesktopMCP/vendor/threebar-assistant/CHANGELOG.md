@@ -1,5 +1,17 @@
 # 发布记录
 
+## 0.3.13（H04 材料库与 COHESIVE 默认预设升级及 hmbatch 隔离重试，未发布）
+
+- 内置默认材料库升级为 H04 最终标定卡片（来源 `Mid-frame-3pb-final.inp`）：
+  - `Mat/ExplicitMat/AL6013A-T6.inp`：`ρ=0.00278 g/mm³`、`E=67758.5 MPa`、`ν=0.3`，完整保留 63 点 `*PLASTIC` 表（`215.6822 → 338.9202 → 314.5558 MPa`）。
+  - `Mat/ExplicitMat/PBT-40GF.inp` 与 `Mat/ExplicitMat/PBT-40GF-COHESIVE.inp`：`ρ=0.00156 g/mm³`、`E=6402.19 MPa`、`ν=0.30`，线性 `*DRUCKER PRAGER`（`30.96°, 1.0, 0.0`）+ 21 点拉伸硬化表 + `CRITERION=DUCTILE`（`-1/3: 0.2`, `+1/3: 0.01253759`）+ `TYPE=ENERGY, SOFTENING=LINEAR`（`Gf=0.8 N/mm`）。
+- COHESIVE 界面默认预设切换为 H04 参数（同步更新 `workflow.py`、`inp.py`、`3bar.tcl`、`3bar_batch.tcl` 与 SKILL）：
+  - `cohesive_criterion="QUADS"`、`cohesive_normal_stress=50`、`cohesive_shear_stress_1=60`、`cohesive_shear_stress_2=60`；
+  - `cohesive_mixed_mode="BK"`、`cohesive_power=2.0`、`cohesive_normal_fracture_energy=0.1`、`cohesive_shear_fracture_energy_1=0.15`、`cohesive_shear_fracture_energy_2=0.15`、`cohesive_fracture_energy=null`。
+  - 仍支持显式切换回 `cohesive_mixed_mode="NONE"`（须显式传 `cohesive_fracture_energy`，系统自动清空继承的混合模式默认值并拒绝同时传入混合模式字段）。
+- `runtime.py` 为每次 `hmbatch` 子进程隔离 `TEMP`/`TMP`/`TMPDIR`（`root/hm_tmp`）与 `ALTAIR_HOME`/`HW_ROOTDIR`，并增加仅限 pre-TCL 阶段（无 `response.txt` 且无 `native.log` 的非零退出如 exit 104）的最多 2 次瞬态启动重试。
+- 已在本机 HyperMesh 2020 `hmbatch` 完成默认 H04 材料自动导入 + COHESIVE `QUADS/BK` + 七项全过 + INP 导出与 `validate_export` 实机验证。
+
 ## 0.3.12（本地单机自动发现 HyperMesh 与多人本机分发支持，未发布）
 
 - 新增只读软件发现模块 `threebar.discovery` 与 `threebar-assistant runtime-info` CLI 子命令及 MCP `runtime_info` 工具：

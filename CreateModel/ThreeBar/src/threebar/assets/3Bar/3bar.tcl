@@ -46,16 +46,16 @@ if {[file exists $::ThreeRodBend::HypermeshIniPath]} {
 namespace eval ::ThreeRodBend {
 	variable hypermeshpath [string trim $hypermeshpath]
 	variable MassFrequence 1
-	variable CohesiveCriterion "MAXS"
-	variable CohesiveNormalStress 35
-	variable CohesiveShearStress1 35
-	variable CohesiveShearStress2 35
-	variable CohesiveMixedMode "NONE"
-	variable CohesiveFractureEnergy 0.01
-	variable CohesivePower ""
-	variable CohesiveNormalFractureEnergy ""
-	variable CohesiveShearFractureEnergy1 ""
-	variable CohesiveShearFractureEnergy2 ""
+	variable CohesiveCriterion "QUADS"
+	variable CohesiveNormalStress 50
+	variable CohesiveShearStress1 60
+	variable CohesiveShearStress2 60
+	variable CohesiveMixedMode "BK"
+	variable CohesiveFractureEnergy ""
+	variable CohesivePower 2.0
+	variable CohesiveNormalFractureEnergy 0.1
+	variable CohesiveShearFractureEnergy1 0.15
+	variable CohesiveShearFractureEnergy2 0.15
 	variable CohesivePairs {}
 	variable PreserveExistingMaterials 0
 	variable Supportminlist [list]
@@ -1368,7 +1368,7 @@ proc ::ThreeRodBend::CohesiveConfig {} {
 	set ts1 [::ThreeRodBend::RequirePositiveNumber "COHESIVE 切向1起始应力" $::ThreeRodBend::CohesiveShearStress1]
 	set ts2 [::ThreeRodBend::RequirePositiveNumber "COHESIVE 切向2起始应力" $::ThreeRodBend::CohesiveShearStress2]
 	set mixedMode [string toupper [string trim $::ThreeRodBend::CohesiveMixedMode]]
-	if {$mixedMode eq ""} { set mixedMode "NONE" }
+	if {$mixedMode eq ""} { set mixedMode "BK" }
 	if {$mixedMode ni [list "NONE" "BK" "POWER LAW"]} {
 		error "不支持的 COHESIVE 混合模式：$mixedMode（仅支持 NONE / BK / POWER LAW）。"
 	}

@@ -169,6 +169,12 @@ MCP 服务需由目标 Agent 在执行机安装并登记；不同 OS 的客户�
   - 检测失败自动清理临时集合，且拒绝覆盖非 `SURFACE_ELEMENT` 同名集合；`rename_plastic_to` 与 `export_inp` 前缀纠偏同步覆盖 `cohesive_pairs`。
 - `inp.py` 扩展只读核验 `*SURFACE INTERACTION, NAME=COHESIVE` 作用域下的 `*COHESIVE BEHAVIOR`、`*DAMAGE INITIATION` 与 `*DAMAGE EVOLUTION`（不与 `*MATERIAL` 损伤块混淆），以及 `*CONTACT PROPERTY ASSIGNMENT` 的全局摩擦行、COHESIVE 配对数、表面定义存在性与配对匹配，结果写入 `inp_validation.cohesive`。
 
+## 0.3.13 H04 默认材料库与 COHESIVE 默认预设
+
+- `Mat/ExplicitMat/AL6013A-T6.inp`、`PBT-40GF.inp`、`PBT-40GF-COHESIVE.inp` 更新为 H04 标定材料卡（63 点 `AL6013A-T6`、Drucker-Prager + Ductile `PBT-40GF`）。
+- 默认 COHESIVE 参数升级为 `QUADS 50/60/60 MPa` + `BK POWER=2.0` + `0.1/0.15/0.15 N/mm`；如需回退单一断裂能模式，显式传 `cohesive_mixed_mode="NONE"` 与 `cohesive_fracture_energy`。
+- `runtime.py` 新增子进程隔离临时目录与 pre-TCL 瞬态启动重试。
+
 ## 0.3.12 本机 HyperMesh 自动发现与 `runtime-info`
 
 - 支持每人在各自 Windows 电脑上运行本地 HyperMesh，不再强制手工编写 `config/local.toml`：

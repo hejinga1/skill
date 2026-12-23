@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 import tomllib
 from typing import Any
 
@@ -243,7 +244,15 @@ class NativeRunner:
             driver.write_text(original.replace(prior, "        set action", 1), encoding="utf-8")
             (scripts / "hypermesh.ini").write_text(config["template_path"].replace("\\", "/") + "\n", encoding="utf-8")
             env = dict(os.environ)
-            env.update(BATCH_SCRIPT_DIR=str(scripts), NEWTETMESH_SIMLAB_PATH=config.get("simlab_path", ""),
+            hm_exe = Path(config["hmbatch_path"]).resolve()
+            hwdesktop = next((p for p in hm_exe.parents if p.name.lower() == "hwdesktop"), None)
+            if hwdesktop is not None:
+                env["ALTAIR_HOME"] = str(hwdesktop)
+                env["HW_ROOTDIR"] = str(hwdesktop)
+            hm_tmp = root / "hm_tmp"
+            hm_tmp.mkdir(parents=True, exist_ok=True)
+            env.update(TEMP=str(hm_tmp), TMP=str(hm_tmp), TMPDIR=str(hm_tmp),
+                       BATCH_SCRIPT_DIR=str(scripts), NEWTETMESH_SIMLAB_PATH=config.get("simlab_path", ""),
                        NEWTETMESH_TASK_DIR=str(root / "newtetmesh"),
                        THREEBAR_INP_EXPORT_DIR=str(root / "inp-export"),
                        BATCH_INPUT=str(root / "request.txt"), BATCH_OUTPUT=str(root / "response.txt"),
@@ -252,28 +261,37 @@ class NativeRunner:
                        "material_library_dir": str(scripts / "Mat/ExplicitMat")}
             (root / "request.txt").write_text(_encode(payload), encoding="utf-8")
             options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
-            with (root / "stdout.log").open("wb") as log:
-                proc = subprocess.Popen([config["hmbatch_path"], "-tcl", str(driver)],
-                                        stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                        cwd=root, env=env, **options)
-                try:
-                    out, _ = proc.communicate(timeout=config["timeouts"][action])
-                    stopped = True
-                    if out:
-                        log.write(out if isinstance(out, bytes) else str(out).encode("utf-8"))
-                except BaseException as exc:
-                    try:
-                        _kill(proc)
-                        stopped = True
-                    except BaseException as cleanup:
-                        cleanup_required = True
-                        error = RuntimeError3Bar("native process cleanup unconfirmed; do not retry until manually checked")
-                        error.cleanup_required = True
-                        raise error from cleanup
-                    if isinstance(exc, subprocess.TimeoutExpired):
-                        raise RuntimeError3Bar(f"{action} native process timed out; output was not accepted") from exc
-                    raise
             response = root / "response.txt"
+            native_log = root / "native.log"
+            max_startup_retries = 2
+            for attempt in range(max_startup_retries + 1):
+                stopped = False
+                with (root / "stdout.log").open("wb") as log:
+                    proc = subprocess.Popen([config["hmbatch_path"], "-tcl", str(driver)],
+                                            stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                            cwd=root, env=env, **options)
+                    try:
+                        out, _ = proc.communicate(timeout=config["timeouts"][action])
+                        stopped = True
+                        if out:
+                            log.write(out if isinstance(out, bytes) else str(out).encode("utf-8"))
+                    except BaseException as exc:
+                        try:
+                            _kill(proc)
+                            stopped = True
+                        except BaseException as cleanup:
+                            cleanup_required = True
+                            error = RuntimeError3Bar("native process cleanup unconfirmed; do not retry until manually checked")
+                            error.cleanup_required = True
+                            raise error from cleanup
+                        if isinstance(exc, subprocess.TimeoutExpired):
+                            raise RuntimeError3Bar(f"{action} native process timed out; output was not accepted") from exc
+                        raise
+                # Retry only transient pre-TCL hmbatch startup exits (e.g. exit 104 banner-only)
+                if proc.returncode != 0 and not response.is_file() and not native_log.is_file() and attempt < max_startup_retries:
+                    time.sleep(attempt + 1)
+                    continue
+                break
             if not response.is_file():
                 raise RuntimeError3Bar(f"{action} returned without response (exit {proc.returncode})")
             data = _decode(response.read_text(encoding="utf-8-sig"))

@@ -146,12 +146,12 @@ def _match_cohesive_assignment_pairs(actual_rows, expected_pairs, *, allow_bare=
 
 
 def _validate_cohesive(blocks, parameters, require, *, surfaces=None, cohesive_pairs=None):
-    criterion=' '.join(str(parameters.get('cohesive_criterion','MAXS')).upper().split())
-    mixed_mode=' '.join(str(parameters.get('cohesive_mixed_mode','NONE')).upper().split())
+    criterion=' '.join(str(parameters.get('cohesive_criterion','QUADS')).upper().split())
+    mixed_mode=' '.join(str(parameters.get('cohesive_mixed_mode','BK')).upper().split())
     expected_strengths=(
-        parameters.get('cohesive_normal_stress',35),
-        parameters.get('cohesive_shear_stress_1',35),
-        parameters.get('cohesive_shear_stress_2',35),
+        parameters.get('cohesive_normal_stress',50),
+        parameters.get('cohesive_shear_stress_1',60),
+        parameters.get('cohesive_shear_stress_2',60),
     )
     cohesive_sis=[b for b in blocks if b['keyword']=='SURFACE INTERACTION'
                   and attribute(b['attributes'],'NAME').casefold()=='cohesive']
@@ -193,14 +193,14 @@ def _validate_cohesive(blocks, parameters, require, *, surfaces=None, cohesive_p
             result['fracture_energy']=expected_energy
         else:
             require(actual_mixed==mixed_mode,'COHESIVE MIXED MODE BEHAVIOR differs from the plan')
-            expected_power=parameters.get('cohesive_power')
+            expected_power=parameters.get('cohesive_power',2.0)
             require('POWER' in evo_attrs and expected_power is not None
                     and same(number(attribute(evo_attrs,'POWER')),expected_power),
                     'COHESIVE damage evolution POWER differs from the plan')
             expected_energies=(
-                parameters.get('cohesive_normal_fracture_energy'),
-                parameters.get('cohesive_shear_fracture_energy_1'),
-                parameters.get('cohesive_shear_fracture_energy_2'),
+                parameters.get('cohesive_normal_fracture_energy',0.1),
+                parameters.get('cohesive_shear_fracture_energy_1',0.15),
+                parameters.get('cohesive_shear_fracture_energy_2',0.15),
             )
             if (len(evo_rows)==1 and len(evo_rows[0])>=3
                     and all(v is not None for v in expected_energies)):

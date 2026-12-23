@@ -22,16 +22,16 @@ DEFAULT_PARAMETERS = {"rod_mode": "跨距", "rod_distance": 140, "rod_diameter":
                       "load_type": "加载位移", "load_value": 8, "calculation_time": 10,
                       "mass_scale": 1.6e-5, "mass_scaling_frequency": 1, "output_field_interval": 0.1,
                       "output_history_interval": 0.01,
-                      "cohesive_criterion": "MAXS",
-                      "cohesive_normal_stress": 35,
-                      "cohesive_shear_stress_1": 35,
-                      "cohesive_shear_stress_2": 35,
-                      "cohesive_mixed_mode": "NONE",
-                      "cohesive_fracture_energy": 0.01,
-                      "cohesive_power": None,
-                      "cohesive_normal_fracture_energy": None,
-                      "cohesive_shear_fracture_energy_1": None,
-                      "cohesive_shear_fracture_energy_2": None,
+                      "cohesive_criterion": "QUADS",
+                      "cohesive_normal_stress": 50,
+                      "cohesive_shear_stress_1": 60,
+                      "cohesive_shear_stress_2": 60,
+                      "cohesive_mixed_mode": "BK",
+                      "cohesive_fracture_energy": None,
+                      "cohesive_power": 2.0,
+                      "cohesive_normal_fracture_energy": 0.1,
+                      "cohesive_shear_fracture_energy_1": 0.15,
+                      "cohesive_shear_fracture_energy_2": 0.15,
                       "preserve_existing_materials": False,
                       "export_directions": ["FRONT", "BACK"],
                       "output_stress_strain": True}
@@ -91,10 +91,13 @@ def _parameters(values: dict | None) -> dict:
     if type(result['mass_scaling_frequency']) is not int:
         raise WorkflowError('mass_scaling_frequency must be a positive integer')
     if result["cohesive_mixed_mode"] == "NONE":
+        if "cohesive_fracture_energy" not in received or received["cohesive_fracture_energy"] is None:
+            raise WorkflowError("cohesive_fracture_energy is required when cohesive_mixed_mode is NONE")
         _require_positive_finite(result["cohesive_fracture_energy"], "cohesive_fracture_energy")
         for field in COHESIVE_MIXED_FIELDS:
-            if result[field] is not None:
+            if field in received and received[field] is not None:
                 raise WorkflowError(f"{field} is only allowed when cohesive_mixed_mode is BK or POWER LAW")
+            result[field] = None
     else:
         if "cohesive_fracture_energy" in received and received["cohesive_fracture_energy"] is not None:
             raise WorkflowError("cohesive_fracture_energy cannot be set when cohesive_mixed_mode is BK or POWER LAW")
