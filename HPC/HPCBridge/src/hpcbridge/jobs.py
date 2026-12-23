@@ -59,9 +59,7 @@ class JobMethods:
     def _query_owned(self, profile, identifier):
         identifier, _ = control.validate_request(identifier, "pause")
         reply = executor.run_ssh(profile.ssh_alias, f"squeue -h -j {identifier} -o '%i|%100u|%T|%M|%R'", profile.timeout("ssh", 120))
-        if reply.returncode:
-            raise RequestError("QUERY_FAILED", "Cannot verify the scheduler response")
-        if reply.stdout.strip():
+        if reply.returncode == 0 and reply.stdout.strip():
             rows = reply.stdout.strip().splitlines()
             fields = rows[0].split("|", 4)
             if len(rows) != 1 or len(fields) != 5 or fields[0] != identifier:
