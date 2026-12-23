@@ -8,6 +8,7 @@ import time
 
 import psutil
 from .config import Context, RequestError
+from .transport import _openssh_env
 
 
 def status(config):
@@ -28,7 +29,7 @@ def start(config):
     current = status(config)
     if current["active"]:
         return current
-    environment = os.environ.copy()
+    environment = _openssh_env()
     environment["PYTHONPATH"] = str(Path(__file__).resolve().parent.parent) + os.pathsep + environment.get("PYTHONPATH", "")
     flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else None
     options = {"creationflags": flags} if flags is not None else {"start_new_session": True}

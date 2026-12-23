@@ -184,6 +184,26 @@ def run_project(project_id: str, arguments: list[str], registry: dict | None = N
         raise ToolkitError(f"Command for {project_id} is not installed: {project['command'][0]}")
     command = [executable, *project["command"][1:], *arguments]
     env = os.environ.copy()
+    if os.name == "nt":
+        # MCP stdio clients on Windows often filter inherited env vars and omit ProgramData/WINDIR,
+        # which breaks System32 OpenSSH (exit 255) and other Windows system tools.
+        lower_map = {k.lower(): k for k in env}
+        def _win_get(name: str) -> str:
+            k = lower_map.get(name.lower())
+            return env.get(k, "") if k else ""
+        def _win_default(name: str, value: str) -> None:
+            if not _win_get(name) and value:
+                env[name] = value
+                lower_map[name.lower()] = name
+        drive = _win_get("SystemDrive") or "C:"
+        _win_default("SystemDrive", drive)
+        sys_root = _win_get("SystemRoot") or _win_get("WINDIR") or f"{drive}\\Windows"
+        _win_default("SystemRoot", sys_root)
+        _win_default("WINDIR", sys_root)
+        prog_data = _win_get("ProgramData") or _win_get("ALLUSERSPROFILE") or f"{drive}\\ProgramData"
+        _win_default("ProgramData", prog_data)
+        _win_default("ALLUSERSPROFILE", prog_data)
+        _win_default("ComSpec", f"{sys_root}\\System32\\cmd.exe")
     for key, value in load_machine_env().items():
         env.setdefault(key, value)
     scripts = sysconfig.get_path("scripts")

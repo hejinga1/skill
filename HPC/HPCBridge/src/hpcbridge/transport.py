@@ -21,6 +21,38 @@ def _openssh_executable(name):
     return shutil.which(name) or name
 
 
+def _openssh_env(base_env=None):
+    """Restore required Windows system directory vars when an MCP stdio host strips them.
+
+    Windows System32\\OpenSSH\\ssh.exe exits 255 with empty stderr if ProgramData is missing
+    (for example under MCP StdioClientTransport's default Windows env allowlist).
+    """
+    env = dict(os.environ if base_env is None else base_env)
+    if os.name != "nt":
+        return env
+    lower_map = {k.lower(): k for k in env}
+
+    def _get(name):
+        k = lower_map.get(name.lower())
+        return env.get(k, "") if k else ""
+
+    def _set_default(name, value):
+        if not _get(name) and value:
+            env[name] = value
+            lower_map[name.lower()] = name
+
+    drive = _get("SystemDrive") or "C:"
+    _set_default("SystemDrive", drive)
+    sys_root = _get("SystemRoot") or _get("WINDIR") or f"{drive}\\Windows"
+    _set_default("SystemRoot", sys_root)
+    _set_default("WINDIR", sys_root)
+    prog_data = _get("ProgramData") or _get("ALLUSERSPROFILE") or f"{drive}\\ProgramData"
+    _set_default("ProgramData", prog_data)
+    _set_default("ALLUSERSPROFILE", prog_data)
+    _set_default("ComSpec", f"{sys_root}\\System32\\cmd.exe")
+    return env
+
+
 class OpenSSHTransport:
     def __init__(self, profile):
         self.profile = profile
@@ -42,7 +74,7 @@ class OpenSSHTransport:
 
     def _resolve(self):
         result = subprocess.run([self.ssh_executable, *self.options, "-G", self.host], capture_output=True,
-                                text=True, encoding="utf-8", errors="replace", timeout=15)
+                                text=True, encoding="utf-8", errors="replace", env=_openssh_env(), timeout=15)
         if result.returncode:
             raise RequestError("NEEDS_CREDENTIALS", "Configure the approved SSH alias and host-key trust outside chat")
         values = {}
@@ -84,17 +116,19 @@ class OpenSSHTransport:
     def run(self, command, timeout=120):
         self._check()
         return subprocess.run([self.ssh_executable, *self.options, self.host, command], capture_output=True,
-                              text=True, encoding="utf-8", errors="replace", timeout=timeout)
+                              text=True, encoding="utf-8", errors="replace", env=_openssh_env(), timeout=timeout)
 
     def upload(self, local, remote, timeout=3600):
         self._check()
         return subprocess.run([self.scp_executable, *self.options, str(local), self.host + ":" + remote],
-                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+                              capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              env=_openssh_env(), timeout=timeout)
 
     def download(self, remote, local, timeout=3600):
         self._check()
         return subprocess.run([self.scp_executable, *self.options, self.host + ":" + remote, str(local)],
-                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+                              capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              env=_openssh_env(), timeout=timeout)
 
     def close(self):
         pass

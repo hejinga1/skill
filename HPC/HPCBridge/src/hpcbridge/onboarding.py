@@ -127,9 +127,10 @@ def _ssh_aliases(limit=20):
 
 
 def _ssh_g(alias):
+    from .transport import _openssh_env, _openssh_executable
     try:
-        result = subprocess.run(["ssh", "-G", alias], capture_output=True, text=True,
-                                encoding="utf-8", errors="replace", timeout=5)
+        result = subprocess.run([_openssh_executable("ssh"), "-G", alias], capture_output=True, text=True,
+                                encoding="utf-8", errors="replace", env=_openssh_env(), timeout=5)
     except (OSError, subprocess.SubprocessError) as exc:
         return {"alias": alias, "resolved": False, "reason": type(exc).__name__}
     if result.returncode:
